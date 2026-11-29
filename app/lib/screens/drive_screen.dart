@@ -14,6 +14,7 @@ import '../geo/geo.dart';
 import '../map/city_tiles.dart';
 import '../map/map_layers.dart';
 import '../nav/camera_alerts.dart';
+import '../car/car_link.dart';
 import '../nav/car_smoother.dart';
 import '../nav/saved_places.dart';
 import '../nav/level_detector.dart';
@@ -127,7 +128,84 @@ class _DriveScreenState extends State<DriveScreen> with WidgetsBindingObserver {
       _autoRecentre();
     });
     _frame = Timer.periodic(const Duration(milliseconds: 50), (_) => _drawFrame());
+    _initCar();
     _load();
+  }
+
+  // ------------------------------------------------------------------ CarPlay
+
+  final _car = CarLink.instance;
+  String _carTurn = '';
+
+  void _initCar() {
+    _car.init();
+    _car.onConnected = () {
+      _car.theme(_theme.name);
+      _sendCarPlaces();
+      final opt = _active, r = _route, d = _dest;
+      if (opt != null && r != null && d != null) _sendCarRoute(opt, r, d);
+    };
+    _car.onPlanTo = (p) => _planTo(
+        Place(p['name'] as String? ?? 'Destination', p['detail'] as String? ?? '', (p['lon'] as num).toDouble(),
+            (p['lat'] as num).toDouble(), kind: p['kind'] as String? ?? ''),
+        startNow: true);
+    _car.onEnd = _endRoute;
+    _car.onSearch = (text) async {
+      final o = _origin();
+      final r = await _search.local(text, lon: o[0], lat: o[1], limit: 12);
+      return [for (final p in r) _placeMap(p, p.kind)];
+    };
+  }
+
+  static Map<String, dynamic> _placeMap(Place p, String kind) =>
+      {'name': p.name, 'detail': p.detail, 'lon': p.lon, 'lat': p.lat, 'kind': kind};
+
+  Future<void> _sendCarPlaces() async {
+    if (!_car.connected) return;
+    final saved = await _saved.all();
+    final recent = await _search.recent();
+    _car.places([
+      for (final slot in ['home', 'work'])
+        for (final s in saved)
+          if (s.slot == slot) {..._placeMap(s.place, slot), 'name': s.label, 'detail': s.place.name},
+      for (final s in saved)
+        if (s.slot == 'fav') {..._placeMap(s.place, 'fav'), 'name': s.label, 'detail': s.place.name},
+      for (final p in recent.take(8)) _placeMap(p, 'recent'),
+    ]);
+  }
+
+  void _sendCarRoute(RouteOption opt, RouteData r, Place dest) {
+    _carTurn = '';
+    _car.route(r,
+        dest: dest.name,
+        destLon: dest.lon,
+        destLat: dest.lat,
+        summary: '${_fmtMin(opt.duration)} · ${(opt.distance / 1000).toStringAsFixed(1)} km');
+  }
+
+  /// Next turn and time left for the car's turn panel (once a second, with each fix).
+  void _sendCarGuidance() {
+    final opt = _active, r = _route;
+    if (!_car.connected || opt == null || r == null) return;
+    Maneuver? next;
+    for (final m in opt.maneuvers) {
+      if (m.offset > _progress + 5) {
+        next = m;
+        break;
+      }
+    }
+    final left = r.distance - _progress;
+    final toTurn = next == null ? left : next.offset - _progress;
+    final speed = math.max(_lastPos?.speed ?? 0, 3.0);
+    _carTurn = next?.text ?? 'Arrive at ${_dest?.name ?? 'destination'}';
+    _car.guidance(
+      text: _carTurn,
+      kind: next?.kind ?? 'arrive',
+      distance: toTurn,
+      timeToTurn: toTurn / speed,
+      remainingM: left,
+      remainingS: opt.duration * (left / r.distance).clamp(0, 1),
+    );
   }
 
   Future<void> _load() async {
@@ -184,7 +262,10 @@ class _DriveScreenState extends State<DriveScreen> with WidgetsBindingObserver {
         if (alert != null && alert.isNew) {
           HapticFeedback.heavyImpact();
           SystemSound.play(SystemSoundType.alert);
+          _car.alert('Speed camera in ${(alert.distance / 50).round() * 50} m',
+              alert.camera.limit > 0 ? 'Limit ${alert.camera.limit} km/h' : null);
         }
+        _sendCarGuidance();
         setState(() {
           _est = e;
           _camAlert = alert;
@@ -205,6 +286,7 @@ class _DriveScreenState extends State<DriveScreen> with WidgetsBindingObserver {
     try {
       _smooth.step(math.min(dt, 0.2));
       final ll = Geo.toLonLat(_smooth.pos!);
+      _car.state(lon: ll[0], lat: ll[1], heading: _smooth.heading, height: _smooth.height, speed: _lastPos?.speed ?? 0);
       await c.setGeoJsonSource('puck', puckGeoJson(ll[0], ll[1], _smooth.heading, _smooth.height, theme: _theme));
       if (_follow) {
         await c.moveCamera(CameraUpdate.newCameraPosition(_cameraAt(ll[1], ll[0], _smooth.heading, dt: math.min(dt, 0.2))));
@@ -326,6 +408,7 @@ class _DriveScreenState extends State<DriveScreen> with WidgetsBindingObserver {
       if (!t.arcade && _view == CamView.chase) _view = CamView.follow3d;
     });
     _styleReady = false;
+    _car.theme(t.name);
     await _map?.setStyle(baseStyle(t)); // reloads the style; _onStyleLoaded draws the new look
   }
 
@@ -464,10 +547,12 @@ class _DriveScreenState extends State<DriveScreen> with WidgetsBindingObserver {
     final o = _origin();
     final place = await Navigator.of(context).push<Place>(
         MaterialPageRoute(builder: (_) => SearchScreen(search: _search, saved: _saved, lon: o[0], lat: o[1])));
+    _sendCarPlaces(); // saved places may have changed
     if (place != null) await _planTo(place);
   }
 
-  Future<void> _planTo(Place place, {bool silentReroute = false}) async {
+  /// [startNow]: picked on the car screen, so drive the first route without asking.
+  Future<void> _planTo(Place place, {bool silentReroute = false, bool startNow = false}) async {
     setState(() {
       _dest = place;
       _routing = true;
@@ -477,9 +562,9 @@ class _DriveScreenState extends State<DriveScreen> with WidgetsBindingObserver {
       final opts = await fetchRoutes(_origin(), [place.lon, place.lat], _prefs);
       if (!mounted) return;
       final data = [for (final o in opts) o.toRouteData(_match)];
-      if (silentReroute) {
+      if (silentReroute || startNow) {
         setState(() => _routing = false);
-        await _start(opts.first, data.first, rerouted: true);
+        await _start(opts.first, data.first, rerouted: silentReroute);
         return;
       }
       setState(() {
@@ -532,6 +617,11 @@ class _DriveScreenState extends State<DriveScreen> with WidgetsBindingObserver {
       if (rerouted) _message = 'New route: ${_fmtMin(opt.duration)}, ${(opt.distance / 1000).toStringAsFixed(1)} km';
     });
     if (_map != null && _styleReady) await showRoute(_map!, data, traffic: opt.traffic);
+    final dest = _dest;
+    if (dest != null) {
+      _sendCarRoute(opt, data, dest);
+      _search.remember(dest);
+    }
     if (!_live) await _useSource(live: false); // the simulator now drives the new route
   }
 
@@ -544,6 +634,7 @@ class _DriveScreenState extends State<DriveScreen> with WidgetsBindingObserver {
       _route = _demoRoute;
       _follow = true;
     });
+    _car.clearRoute();
     if (_map != null && _styleReady) await showRoute(_map!, _demoRoute!);
     if (!_live) await _useSource(live: false);
   }
@@ -566,6 +657,8 @@ class _DriveScreenState extends State<DriveScreen> with WidgetsBindingObserver {
     if (r.distance - _progress < 30 && best < 40) {
       setState(() => _message = 'You have arrived at ${_dest?.name ?? 'your destination'}.');
       _active = null;
+      _car.alert('You have arrived', _dest?.name);
+      _car.clearRoute();
       return;
     }
     _offRoute = best > 60 ? _offRoute + 1 : 0;

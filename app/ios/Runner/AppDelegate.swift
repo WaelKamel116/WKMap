@@ -12,5 +12,9 @@ import UIKit
 
   func didInitializeImplicitFlutterEngine(_ engineBridge: FlutterImplicitEngineBridge) {
     GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)
+    // CarPlay: the phone app sends the car screen its position, route and turns
+    if let messenger = engineBridge.pluginRegistry.registrar(forPlugin: "CarPlayBridge")?.messenger() {
+      CarPlayBridge.shared.attachPhone(messenger)
+    }
   }
 }

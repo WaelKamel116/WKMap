@@ -24,6 +24,14 @@ workflows:
         script: flutter pub get
       - name: Unit tests
         script: flutter test
+      - name: CarPlay entitlement
+        script: |
+          # Only after Apple has granted CarPlay Navigation to this app and the App Store profile
+          # was made again with it: then set CARPLAY=true in Codemagic > Environment variables.
+          # Without it the app still builds and runs; it just does not appear on the car screen.
+          if [ "$CARPLAY" = "true" ]; then
+            /usr/libexec/PlistBuddy -c "Add :com.apple.developer.carplay-maps bool true" ios/Runner/Runner.entitlements
+          fi
       - name: Signing profiles
         script: xcode-project use-profiles
       - name: Build IPA
