@@ -27,6 +27,20 @@ final class CarPlayBridge: NSObject {
   private var maneuver: CPManeuver?
   private var maneuverText = ""
   private var places: [[String: Any]] = []
+  private var arabic = false
+
+  /// Button and list text in the app's language (the phone app sends 'en' or 'ar').
+  private func t(_ en: String) -> String {
+    guard arabic else { return en }
+    let ar: [String: String] = [
+      "Places": "الأماكن", "Search": "بحث", "End": "إنهاء", "Move map": "تحريك الخريطة", "OK": "حسناً",
+      "Open Cairo Nav on your iPhone": "افتح Cairo Nav على الآيفون",
+      "The car screen follows the phone app": "شاشة السيارة تتبع تطبيق الهاتف",
+      "No saved places yet": "لا توجد أماكن محفوظة بعد",
+      "Save Home, Work and favourites in search on your iPhone": "احفظ المنزل والعمل والمفضلة من البحث على الآيفون",
+    ]
+    return ar[en] ?? en
+  }
 
   // MARK: phone side
 
@@ -45,6 +59,10 @@ final class CarPlayBridge: NSObject {
     switch call.method {
     case "state", "theme":
       car?.invokeMethod(call.method, arguments: call.arguments)
+    case "lang":
+      arabic = (call.arguments as? String) == "ar"
+      car?.invokeMethod("lang", arguments: call.arguments)
+      setBarButtons(navigating: session != nil)
     case "route":
       car?.invokeMethod("route", arguments: call.arguments)
       startTrip(a)
@@ -114,12 +132,12 @@ final class CarPlayBridge: NSObject {
   private func setBarButtons(navigating: Bool) {
     guard let t = mapTemplate else { return }
     t.leadingNavigationBarButtons = [
-      CPBarButton(title: "Places") { [weak self] _ in self?.showPlaces() },
-      CPBarButton(title: "Search") { [weak self] _ in self?.showSearch() },
+      CPBarButton(title: t("Places")) { [weak self] _ in self?.showPlaces() },
+      CPBarButton(title: t("Search")) { [weak self] _ in self?.showSearch() },
     ]
     t.trailingNavigationBarButtons = navigating
-      ? [CPBarButton(title: "End") { [weak self] _ in self?.phone?.invokeMethod("end", arguments: nil) }]
-      : [CPBarButton(title: "Move map") { [weak self] _ in self?.mapTemplate?.showPanningInterface(animated: true) }]
+      ? [CPBarButton(title: t("End")) { [weak self] _ in self?.phone?.invokeMethod("end", arguments: nil) }]
+      : [CPBarButton(title: t("Move map")) { [weak self] _ in self?.mapTemplate?.showPanningInterface(animated: true) }]
   }
 
   private func placeItem(_ p: [String: Any]) -> CPListItem {
@@ -141,13 +159,13 @@ final class CarPlayBridge: NSObject {
   private func showPlaces() {
     var items: [CPListItem]
     if phone == nil {
-      items = [CPListItem(text: "Open Cairo Nav on your iPhone", detailText: "The car screen follows the phone app")]
+      items = [CPListItem(text: t("Open Cairo Nav on your iPhone"), detailText: t("The car screen follows the phone app"))]
     } else if places.isEmpty {
-      items = [CPListItem(text: "No saved places yet", detailText: "Save Home, Work and favourites in search on your iPhone")]
+      items = [CPListItem(text: t("No saved places yet"), detailText: t("Save Home, Work and favourites in search on your iPhone"))]
     } else {
       items = places.map(placeItem)
     }
-    let list = CPListTemplate(title: "Places", sections: [CPListSection(items: items)])
+    let list = CPListTemplate(title: t("Places"), sections: [CPListSection(items: items)])
     interface?.pushTemplate(list, animated: true, completion: nil)
   }
 
@@ -231,7 +249,7 @@ final class CarPlayBridge: NSObject {
     guard let t = mapTemplate else { return }
     if t.currentNavigationAlert != nil { t.dismissNavigationAlert(animated: false) { _ in } }
     let alert = CPNavigationAlert(titleVariants: [title], subtitleVariants: subtitle.map { [$0] } ?? [], image: nil,
-                                  primaryAction: CPAlertAction(title: "OK", style: .default) { _ in },
+                                  primaryAction: CPAlertAction(title: t("OK"), style: .default) { _ in },
                                   secondaryAction: nil, duration: 8)
     t.present(navigationAlert: alert, animated: true)
   }

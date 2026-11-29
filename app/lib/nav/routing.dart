@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:math' as math;
 
 import '../geo/geo.dart';
+import '../l10n/lang.dart';
 import 'match_data.dart';
 import 'route_data.dart';
 
@@ -109,7 +110,7 @@ Future<List<RouteOption>> fetchRoutes(List<double> from, List<double> to, RouteP
     if (out.isEmpty) throw RoutingError('No route found');
     out.sort((a, b) => prefs.shortest ? a.distance.compareTo(b.distance) : a.duration.compareTo(b.duration));
     for (var i = 0; i < out.length; i++) {
-      out[i].label = i == 0 ? (prefs.shortest ? 'Shortest' : 'Fastest') : 'Option ${i + 1}';
+      out[i].label = i == 0 ? tr(prefs.shortest ? 'Shortest' : 'Fastest') : tr('Option {n}', {'n': i + 1});
     }
     return out;
   } on SocketException {
@@ -150,7 +151,13 @@ RouteOption _valhallaTrip(Map<String, dynamic> t) {
     final cum = _cum(coords);
     for (final m in leg['maneuvers'] as List) {
       final idx = base + (m['begin_shape_index'] as num).toInt();
-      man.add(Maneuver(cum[math.min(idx, cum.length - 1)], m['instruction'] as String? ?? '', _valhallaKind((m['type'] as num).toInt())));
+      final kind = _valhallaKind((m['type'] as num).toInt());
+      // Valhalla has no Arabic: build the instruction from the turn and the street name
+      final streets = [...?(m['street_names'] as List?), ...?(m['begin_street_names'] as List?)].cast<String>();
+      final text = Lang.ar
+          ? arabicInstruction(kind, streets.isEmpty ? '' : streets.first, exit: (m['roundabout_exit_count'] as num?)?.toInt() ?? 0)
+          : m['instruction'] as String? ?? '';
+      man.add(Maneuver(cum[math.min(idx, cum.length - 1)], text, kind));
     }
   }
   final s = t['summary'] as Map<String, dynamic>;
@@ -191,7 +198,7 @@ Future<List<RouteOption>> _tomtom(List<double> from, List<double> to, RoutePrefs
     'maxAlternatives': '2',
     'instructionsType': 'text',
     'sectionType': 'traffic',
-    'language': 'en-GB',
+    'language': Lang.ar ? 'ar' : 'en-GB',
   });
   final j = await _getJson(uri) as Map<String, dynamic>;
   final out = <RouteOption>[];

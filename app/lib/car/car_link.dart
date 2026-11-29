@@ -70,6 +70,9 @@ class CarLink {
 
   void theme(String name) => _send('theme', name);
 
+  /// 'en' or 'ar': CarPlay buttons and lists, and the car map's messages.
+  void lang(String code) => _send('lang', code);
+
   void route(RouteData r, {required String dest, required double destLon, required double destLat, required String summary}) =>
       _send('route', {
         'coords': r.coords,

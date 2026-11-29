@@ -7,6 +7,7 @@ import 'package:maplibre_gl/maplibre_gl.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../geo/geo.dart';
+import '../l10n/lang.dart';
 import '../map/city_tiles.dart';
 import '../map/map_layers.dart';
 import '../nav/route_data.dart';
@@ -19,7 +20,16 @@ class CarMapApp extends StatelessWidget {
   const CarMapApp({super.key});
 
   @override
-  Widget build(BuildContext context) => const MaterialApp(debugShowCheckedModeBanner: false, home: CarMapScreen());
+  Widget build(BuildContext context) => ValueListenableBuilder<bool>(
+    valueListenable: Lang.notifier,
+    builder: (context, ar, _) => MaterialApp(
+      debugShowCheckedModeBanner: false,
+      locale: Locale(ar ? 'ar' : 'en'),
+      supportedLocales: const [Locale('en'), Locale('ar')],
+      localizationsDelegates: GlobalMaterialLocalizations.delegates,
+      home: const CarMapScreen(),
+    ),
+  );
 }
 
 class CarMapScreen extends StatefulWidget {
@@ -103,6 +113,8 @@ class _CarMapScreenState extends State<CarMapScreen> {
         _zoomDelta = 0;
       case 'pan':
         await _pan(a as int);
+      case 'lang':
+        Lang.notifier.value = a == 'ar';
     }
     return null;
   }
@@ -212,28 +224,30 @@ class _CarMapScreenState extends State<CarMapScreen> {
     final waiting = _lastState == null;
     return Scaffold(
       backgroundColor: Color(MapPalette.of(_theme).ui),
-      body: Stack(children: [
-        if (_demo != null)
-          MapLibreMap(
-            styleString: baseStyle(_theme),
-            initialCameraPosition: const CameraPosition(target: LatLng(30.0725, 31.3460), zoom: 15.5, tilt: 50),
-            compassEnabled: false,
-            attributionButtonPosition: AttributionButtonPosition.bottomRight,
-            trackCameraPosition: true,
-            onMapCreated: (c) => _map = c,
-            onStyleLoadedCallback: _onStyleLoaded,
-          ),
-        if (waiting)
-          const Center(
-            child: Card(
-              color: Color(0xE617202A),
-              child: Padding(
-                padding: EdgeInsets.symmetric(horizontal: 24, vertical: 16),
-                child: Text('Open Cairo Nav on your iPhone to start', style: TextStyle(color: Colors.white, fontSize: 18)),
+      body: Stack(
+        children: [
+          if (_demo != null)
+            MapLibreMap(
+              styleString: baseStyle(_theme),
+              initialCameraPosition: const CameraPosition(target: LatLng(30.0725, 31.3460), zoom: 15.5, tilt: 50),
+              compassEnabled: false,
+              attributionButtonPosition: AttributionButtonPosition.bottomRight,
+              trackCameraPosition: true,
+              onMapCreated: (c) => _map = c,
+              onStyleLoadedCallback: _onStyleLoaded,
+            ),
+          if (waiting)
+            Center(
+              child: Card(
+                color: const Color(0xE617202A),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
+                  child: Text(tr('Open Cairo Nav on your iPhone to start'), style: const TextStyle(color: Colors.white, fontSize: 18)),
+                ),
               ),
             ),
-          ),
-      ]),
+        ],
+      ),
     );
   }
 }

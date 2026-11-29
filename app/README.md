@@ -47,6 +47,11 @@ Proves the core idea on a real phone: **is the car up on the flyover or on the r
   - One sign per spot: no second speed sign with a different number within 250 m for the same direction (before, a 60 and an 80 from a road and its ramp could stand side by side). Main roads place their signs first; ramps only get one, half-way along, when longer than 150 m.
   - The limit in the bottom bar is the one of the road the car is matched to, so only one value shows at a time.
   - Better coverage needs a data source with a key (TomTom or HERE speed limits, or Mapillary's detected speed-limit signs), or reading the signs from capture videos.
+- **Arabic / English** (Map options > LANGUAGE): the whole interface switches, right to left in Arabic: buttons, messages, route choices, search, saved places, test tools, and the CarPlay buttons and lists. The first time, the phone's language decides; the choice is kept (language.txt). In Arabic:
+  - Search shows the Arabic name of a place first, with the English name under it.
+  - Turn instructions are in Arabic: TomTom answers in Arabic; for Valhalla (no Arabic) the app builds them from the turn and the street name ("انعطف يميناً إلى شارع مكرم عبيد").
+  - Distances and times read "350 م", "1.2 كم", "12 د"; digits stay 0-9.
+  - Texts live in `lib/l10n/lang.dart` (`tr('English text')` looks up the Arabic); a text with no Arabic yet shows in English.
 - **CarPlay** (`ios/Runner/CarPlay.swift`, `lib/car/`): the car screen shows the same 3D map, following the car, with Apple's turn panel (next turn, distance, arrival time and time left), map buttons (re-centre, zoom, move map), **Places** (Home, Work, favourites, recent) and **Search** (the offline index). Picking a place there starts the route straight away; **End** stops it. Speed cameras and arrival show as car-screen alerts.
   - How it works: the phone app does all the work (GPS, map matching, routing) and sends the car screen the drawn car 10 times a second, the route and the next turn (`lib/car/car_link.dart`). The car-screen map is a second Flutter engine (`carMain` in `lib/main.dart`, `lib/car/car_map.dart`) drawn in the CarPlay window.
   - The phone app must be open (it can then be locked or in the background); otherwise the car screen asks to open it.

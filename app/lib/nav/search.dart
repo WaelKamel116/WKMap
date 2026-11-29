@@ -5,6 +5,7 @@ import 'dart:math' as math;
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:path_provider/path_provider.dart';
 
+import '../l10n/lang.dart';
 import 'routing.dart' show tomtomKey;
 
 /// Google Places key (optional): build with --dart-define=GOOGLE_PLACES_KEY=...
@@ -262,7 +263,7 @@ class PlaceSearch {
     if (m != null) {
       var a = double.parse(m.group(1)!), b = double.parse(m.group(2)!);
       if (a > 30.6 && b < 30.6) (a, b) = (b, a); // typed as lon, lat (Cairo: lat about 30.0, lon about 31.3)
-      return [Place('Dropped pin', '${a.toStringAsFixed(5)}, ${b.toStringAsFixed(5)}', b, a, kind: 'pin')];
+      return [Place(tr('Dropped pin'), '${a.toStringAsFixed(5)}, ${b.toStringAsFixed(5)}', b, a, kind: 'pin')];
     }
     final cat = categoryOf(query);
     if (cat != null) return nearest(cat, lon: lon, lat: lat, limit: limit);
@@ -342,16 +343,20 @@ class PlaceSearch {
 
   static String kindLabel(String k) => switch (k) {
         '' || 'place' => '',
-        'road' => 'Street',
-        'pin' => 'Point',
+        'road' => Lang.ar ? 'شارع' : 'Street',
+        'pin' => Lang.ar ? 'نقطة' : 'Point',
+        _ when Lang.ar => '', // the index only has English kinds
         _ => (k[0].toUpperCase() + k.substring(1)).replaceAll('_', ' ').replaceAll(' and drug store', '').replaceAll(' or credit union', ''),
       };
 
   static Place _place(_Entry e) {
     // show the other-language name next to the address
     final other = e.alt.firstWhere((a) => _isArabic(a) != _isArabic(e.name), orElse: () => '');
-    final detail = [kindLabel(e.kind), if (other.isNotEmpty) other, if (e.addr.isNotEmpty) e.addr].where((x) => x.isNotEmpty).join(' · ');
-    return Place(e.name, detail, e.lon, e.lat, kind: e.kind);
+    // Arabic interface: the Arabic name first when the place has one
+    final swap = Lang.ar && other.isNotEmpty && !_isArabic(e.name);
+    final name = swap ? other : e.name, second = swap ? e.name : other;
+    final detail = [kindLabel(e.kind), if (second.isNotEmpty) second, if (e.addr.isNotEmpty) e.addr].where((x) => x.isNotEmpty).join(' · ');
+    return Place(name, detail, e.lon, e.lat, kind: e.kind);
   }
 
   static bool _isArabic(String s) => RegExp('[؀-ۿ]').hasMatch(s);

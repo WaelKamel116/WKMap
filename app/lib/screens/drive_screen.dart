@@ -15,6 +15,7 @@ import '../map/city_tiles.dart';
 import '../map/map_layers.dart';
 import '../nav/camera_alerts.dart';
 import '../car/car_link.dart';
+import '../l10n/lang.dart';
 import '../nav/car_smoother.dart';
 import '../nav/saved_places.dart';
 import '../nav/level_detector.dart';
@@ -139,14 +140,16 @@ class _DriveScreenState extends State<DriveScreen> with WidgetsBindingObserver {
 
   void _initCar() {
     _car.init();
+    Lang.notifier.addListener(() => _car.lang(Lang.ar ? 'ar' : 'en'));
     _car.onConnected = () {
+      _car.lang(Lang.ar ? 'ar' : 'en');
       _car.theme(_theme.name);
       _sendCarPlaces();
       final opt = _active, r = _route, d = _dest;
       if (opt != null && r != null && d != null) _sendCarRoute(opt, r, d);
     };
     _car.onPlanTo = (p) => _planTo(
-        Place(p['name'] as String? ?? 'Destination', p['detail'] as String? ?? '', (p['lon'] as num).toDouble(),
+        Place(p['name'] as String? ?? tr('Destination'), p['detail'] as String? ?? '', (p['lon'] as num).toDouble(),
             (p['lat'] as num).toDouble(), kind: p['kind'] as String? ?? ''),
         startNow: true);
     _car.onEnd = _endRoute;
@@ -197,7 +200,7 @@ class _DriveScreenState extends State<DriveScreen> with WidgetsBindingObserver {
     final left = r.distance - _progress;
     final toTurn = next == null ? left : next.offset - _progress;
     final speed = math.max(_lastPos?.speed ?? 0, 3.0);
-    _carTurn = next?.text ?? 'Arrive at ${_dest?.name ?? 'destination'}';
+    _carTurn = next?.text ?? tr('Arrive at {name}', {'name': _dest?.name ?? tr('destination')});
     _car.guidance(
       text: _carTurn,
       kind: next?.kind ?? 'arrive',
@@ -262,8 +265,8 @@ class _DriveScreenState extends State<DriveScreen> with WidgetsBindingObserver {
         if (alert != null && alert.isNew) {
           HapticFeedback.heavyImpact();
           SystemSound.play(SystemSoundType.alert);
-          _car.alert('Speed camera in ${(alert.distance / 50).round() * 50} m',
-              alert.camera.limit > 0 ? 'Limit ${alert.camera.limit} km/h' : null);
+          _car.alert(tr('Speed camera in {d}', {'d': fmtDist((alert.distance / 50).round() * 50.0)}),
+              alert.camera.limit > 0 ? tr('Limit {n} km/h', {'n': alert.camera.limit}) : null);
         }
         _sendCarGuidance();
         setState(() {
@@ -489,16 +492,16 @@ class _DriveScreenState extends State<DriveScreen> with WidgetsBindingObserver {
       return;
     }
     if (!await Geolocator.isLocationServiceEnabled()) {
-      setState(() => _message = 'Location is turned off. Turn it on in the phone settings.');
+      setState(() => _message = tr('Location is turned off. Turn it on in the phone settings.'));
       return;
     }
     var perm = await Geolocator.checkPermission();
     if (perm == LocationPermission.denied) perm = await Geolocator.requestPermission();
     if (perm == LocationPermission.denied || perm == LocationPermission.deniedForever) {
-      setState(() => _message = 'Location permission was refused. Allow it in the phone settings.');
+      setState(() => _message = tr('Location permission was refused. Allow it in the phone settings.'));
       return;
     }
-    setState(() => _message = 'Finding your location…');
+    setState(() => _message = tr('Finding your location…'));
     Position? p;
     try {
       p = await Geolocator.getCurrentPosition(
@@ -508,7 +511,7 @@ class _DriveScreenState extends State<DriveScreen> with WidgetsBindingObserver {
     }
     if (!mounted) return;
     if (p == null) {
-      setState(() => _message = 'Could not get a GPS fix. Try again near a window or outside.');
+      setState(() => _message = tr('Could not get a GPS fix. Try again near a window or outside.'));
       return;
     }
     final r = _demoRoute!;
@@ -524,7 +527,7 @@ class _DriveScreenState extends State<DriveScreen> with WidgetsBindingObserver {
     setState(() {
       _me = p;
       _follow = false; // keep the simulated car from pulling the map back
-      _message = inside ? null : 'You are outside the mapped area (Nasr City to New Cairo), so the 3D map around you is empty.';
+      _message = inside ? null : tr('You are outside the mapped area (Nasr City to New Cairo), so the 3D map around you is empty.');
     });
     await _showMe();
     final bearing = _map?.cameraPosition?.bearing ?? 0;
@@ -579,7 +582,7 @@ class _DriveScreenState extends State<DriveScreen> with WidgetsBindingObserver {
       if (!mounted) return;
       setState(() {
         _routing = false;
-        _message = 'Could not get a route: $e';
+        _message = tr('Could not get a route: {e}', {'e': e is RoutingError ? tr(e.message) : e});
       });
     }
   }
@@ -614,7 +617,7 @@ class _DriveScreenState extends State<DriveScreen> with WidgetsBindingObserver {
       _progIdx = 0;
       _offRoute = 0;
       _follow = true;
-      if (rerouted) _message = 'New route: ${_fmtMin(opt.duration)}, ${(opt.distance / 1000).toStringAsFixed(1)} km';
+      if (rerouted) _message = tr('New route: {t}, {d}', {'t': fmtMin(opt.duration), 'd': fmtDist(opt.distance)});
     });
     if (_map != null && _styleReady) await showRoute(_map!, data, traffic: opt.traffic);
     final dest = _dest;
@@ -655,9 +658,9 @@ class _DriveScreenState extends State<DriveScreen> with WidgetsBindingObserver {
     _progIdx = bi;
     _progress = r.cum[bi];
     if (r.distance - _progress < 30 && best < 40) {
-      setState(() => _message = 'You have arrived at ${_dest?.name ?? 'your destination'}.');
+      setState(() => _message = tr('You have arrived at {name}.', {'name': _dest?.name ?? tr('your destination')}));
       _active = null;
-      _car.alert('You have arrived', _dest?.name);
+      _car.alert(tr('You have arrived'), _dest?.name);
       _car.clearRoute();
       return;
     }
@@ -669,10 +672,7 @@ class _DriveScreenState extends State<DriveScreen> with WidgetsBindingObserver {
     }
   }
 
-  static String _fmtMin(double s) {
-    final m = (s / 60).round();
-    return m < 60 ? '$m min' : '${m ~/ 60} h ${m % 60} min';
-  }
+  static String _fmtMin(double s) => fmtMin(s);
 
   /// Test tools: data source, sensor log, road capture and live sensor readings.
   void _openTools() {
@@ -752,7 +752,7 @@ class _DriveScreenState extends State<DriveScreen> with WidgetsBindingObserver {
     }
     final dir = await _capture.start();
     if (dir == null) {
-      setState(() => _message = _capture.error ?? 'Could not start the camera.');
+      setState(() => _message = _capture.error ?? tr('Could not start the camera.'));
       return;
     }
     if (_logger.recording) await _logger.stop();
@@ -761,7 +761,7 @@ class _DriveScreenState extends State<DriveScreen> with WidgetsBindingObserver {
     _captureTick = Timer.periodic(const Duration(seconds: 1), (_) {
       if (mounted) setState(() {});
     });
-    setState(() => _message = 'Road capture on. Mount the phone facing the road, camera clear of the wipers.');
+    setState(() => _message = tr('Road capture on. Mount the phone facing the road, camera clear of the wipers.'));
   }
 
   Future<void> _toggleRecording() async {
@@ -914,7 +914,7 @@ class _TurnBanner extends StatelessWidget {
         _ => Icons.straight,
       };
 
-  static String dist(double m) => m >= 1000 ? '${(m / 1000).toStringAsFixed(1)} km' : '${(m / 10).round() * 10} m';
+  static String dist(double m) => fmtDist(m);
 
   @override
   Widget build(BuildContext context) {
@@ -928,7 +928,7 @@ class _TurnBanner extends StatelessWidget {
         Text(dist(math.max(0, toNext)), style: const TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.w800)),
         const SizedBox(width: 10),
         Expanded(
-          child: Text(n?.text ?? 'Destination', maxLines: 2, overflow: TextOverflow.ellipsis,
+          child: Text(n?.text ?? tr('Destination'), maxLines: 2, overflow: TextOverflow.ellipsis,
               style: const TextStyle(color: Colors.white, fontSize: 13, height: 1.2)),
         ),
       ]),
@@ -973,9 +973,9 @@ class _RouteChooser extends StatelessWidget {
         ]),
         const SizedBox(height: 8),
         Wrap(spacing: 8, children: [
-          ChoiceChip(label: const Text('Fastest'), selected: !prefs.shortest, onSelected: (_) => onPrefs(prefs.copyWith(shortest: false))),
-          ChoiceChip(label: const Text('Shortest'), selected: prefs.shortest, onSelected: (_) => onPrefs(prefs.copyWith(shortest: true))),
-          FilterChip(label: const Text('Avoid highways'), selected: prefs.avoidHighways, onSelected: (v) => onPrefs(prefs.copyWith(avoidHighways: v))),
+          ChoiceChip(label: Text(tr('Fastest')), selected: !prefs.shortest, onSelected: (_) => onPrefs(prefs.copyWith(shortest: false))),
+          ChoiceChip(label: Text(tr('Shortest')), selected: prefs.shortest, onSelected: (_) => onPrefs(prefs.copyWith(shortest: true))),
+          FilterChip(label: Text(tr('Avoid highways')), selected: prefs.avoidHighways, onSelected: (v) => onPrefs(prefs.copyWith(avoidHighways: v))),
         ]),
         const SizedBox(height: 6),
         for (var i = 0; i < options.length; i++)
@@ -996,10 +996,10 @@ class _RouteChooser extends StatelessWidget {
                     Text(options[i].label, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700)),
                     Text(
                       options[i].trafficDelay == null
-                          ? 'No live traffic data'
+                          ? tr('No live traffic data')
                           : options[i].trafficDelay! < 60
-                              ? 'Traffic is light'
-                              : '+${(options[i].trafficDelay! / 60).round()} min because of traffic',
+                              ? tr('Traffic is light')
+                              : tr('+{n} min because of traffic', {'n': (options[i].trafficDelay! / 60).round()}),
                       style: TextStyle(color: (options[i].trafficDelay ?? 0) >= 300 ? const Color(0xFFFF8A65) : Colors.white54, fontSize: 12),
                     ),
                   ]),
@@ -1008,7 +1008,7 @@ class _RouteChooser extends StatelessWidget {
                   Text(_DriveScreenState._fmtMin(options[i].duration),
                       style: TextStyle(
                           color: options[i].duration == fastest ? const Color(0xFF7CE38B) : Colors.white, fontSize: 18, fontWeight: FontWeight.w800)),
-                  Text('${(options[i].distance / 1000).toStringAsFixed(1)} km', style: const TextStyle(color: Colors.white54, fontSize: 12)),
+                  Text(fmtDist(options[i].distance), style: const TextStyle(color: Colors.white54, fontSize: 12)),
                 ]),
               ]),
             ),
@@ -1017,9 +1017,9 @@ class _RouteChooser extends StatelessWidget {
         Text(options[chosen].source, style: const TextStyle(color: Colors.white38, fontSize: 11)),
         const SizedBox(height: 8),
         Row(children: [
-          TextButton(onPressed: onCancel, child: const Text('Cancel')),
+          TextButton(onPressed: onCancel, child: Text(tr('Cancel'))),
           const Spacer(),
-          FilledButton.icon(onPressed: busy ? null : onGo, icon: const Icon(Icons.navigation), label: const Text('Start')),
+          FilledButton.icon(onPressed: busy ? null : onGo, icon: const Icon(Icons.navigation), label: Text(tr('Start'))),
         ]),
       ]),
     );
@@ -1054,7 +1054,7 @@ class _CapturePreview extends StatelessWidget {
     final t = capture.elapsed;
     final mm = t.inMinutes.toString().padLeft(2, '0'), ss = (t.inSeconds % 60).toString().padLeft(2, '0');
     return Align(
-      alignment: Alignment.centerRight,
+      alignment: AlignmentDirectional.centerEnd,
       child: Container(
         width: 132,
         margin: const EdgeInsets.only(bottom: 8),
@@ -1113,13 +1113,27 @@ class _OptionsSheet extends StatelessWidget {
       child: Padding(
         padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
         child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-          const Text('MAP LOOK', style: head),
+          Text(tr('LANGUAGE'), style: head),
+          const SizedBox(height: 8),
+          SizedBox(
+            width: double.infinity,
+            child: SegmentedButton<bool>(
+              segments: const [
+                ButtonSegment(value: false, label: Text('English')),
+                ButtonSegment(value: true, label: Text('العربية')),
+              ],
+              selected: {Lang.ar},
+              onSelectionChanged: (s) => Lang.set(s.first),
+            ),
+          ),
+          const SizedBox(height: 18),
+          Text(tr('MAP LOOK'), style: head),
           const SizedBox(height: 8),
           Wrap(spacing: 8, runSpacing: 4, children: [
             for (final t in MapTheme.values)
               ChoiceChip(
                 avatar: Icon(_themeIcon(t), size: 18),
-                label: Text(t.label),
+                label: Text(tr(t.label)),
                 selected: t == theme,
                 onSelected: (_) => onTheme(t),
               ),
@@ -1129,43 +1143,43 @@ class _OptionsSheet extends StatelessWidget {
             child: Text(_themeHint(theme), style: const TextStyle(color: Colors.white54, fontSize: 12)),
           ),
           const SizedBox(height: 18),
-          const Text('CAMERA', style: head),
+          Text(tr('CAMERA'), style: head),
           const SizedBox(height: 8),
           Wrap(spacing: 8, runSpacing: 4, children: [
             for (final v in CamView.values)
-              ChoiceChip(avatar: Icon(v.icon, size: 18), label: Text(v.label), selected: v == view, onSelected: (_) => onView(v)),
+              ChoiceChip(avatar: Icon(v.icon, size: 18), label: Text(tr(v.label)), selected: v == view, onSelected: (_) => onView(v)),
           ]),
           Padding(
             padding: const EdgeInsets.only(top: 6),
-            child: Text(view.hint, style: const TextStyle(color: Colors.white54, fontSize: 12)),
+            child: Text(tr(view.hint), style: const TextStyle(color: Colors.white54, fontSize: 12)),
           ),
           const SizedBox(height: 10),
           SwitchListTile(
             contentPadding: EdgeInsets.zero,
             value: buildings,
             onChanged: onBuildings,
-            title: const Text('3D buildings', style: TextStyle(color: Colors.white)),
+            title: Text(tr('3D buildings'), style: const TextStyle(color: Colors.white)),
           ),
           SwitchListTile(
             contentPadding: EdgeInsets.zero,
             value: signals,
             onChanged: onSignals,
-            title: const Text('Traffic lights', style: TextStyle(color: Colors.white)),
+            title: Text(tr('Traffic lights'), style: const TextStyle(color: Colors.white)),
           ),
           SwitchListTile(
             contentPadding: EdgeInsets.zero,
             value: signs,
             onChanged: onSigns,
-            title: const Text('Road signs and street names', style: TextStyle(color: Colors.white)),
-            subtitle: const Text('Speed limits, speed cameras, crossings, street-name plates',
+            title: Text(tr('Road signs and street names'), style: const TextStyle(color: Colors.white)),
+            subtitle: Text(tr('Speed limits, speed cameras, crossings, street-name plates'),
                 style: TextStyle(color: Colors.white54, fontSize: 12)),
           ),
           SwitchListTile(
             contentPadding: EdgeInsets.zero,
             value: landmarks,
             onChanged: onLandmarks,
-            title: const Text('Landmarks', style: TextStyle(color: Colors.white)),
-            subtitle: const Text('Malls, hospitals, universities, stations, parks, district names',
+            title: Text(tr('Landmarks'), style: const TextStyle(color: Colors.white)),
+            subtitle: Text(tr('Malls, hospitals, universities, stations, parks, district names'),
                 style: TextStyle(color: Colors.white54, fontSize: 12)),
           ),
         ]),
@@ -1185,15 +1199,15 @@ class _LevelPill extends StatelessWidget {
     final up = e?.onFlyover ?? false;
     final color = up ? const Color(0xFFF2B233) : const Color(0xFF8FB0FF);
     final level = e == null
-        ? 'Waiting for GPS…'
-        : switch (e.level) {
+        ? tr('Waiting for GPS…')
+        : tr(switch (e.level) {
             RoadLevel.upper => 'ON FLYOVER',
             RoadLevel.ramp => 'RAMP',
             RoadLevel.ground => 'GROUND',
-          };
+          });
     final road = e?.roadName ?? '';
     return Align(
-      alignment: Alignment.topLeft,
+      alignment: AlignmentDirectional.topStart,
       child: Container(
         padding: const EdgeInsets.fromLTRB(10, 6, 14, 6),
         decoration: BoxDecoration(
@@ -1250,11 +1264,15 @@ class _DriveBar extends StatelessWidget {
       final mins = (eta! / 60).round();
       final arrive = DateTime.now().add(Duration(seconds: eta!.round()));
       final hhmm = '${arrive.hour.toString().padLeft(2, '0')}:${arrive.minute.toString().padLeft(2, '0')}';
-      final delay = trafficDelay == null ? null : trafficDelay! < 60 ? 'light traffic' : '+${(trafficDelay! / 60).round()} min traffic';
+      final delay = trafficDelay == null
+          ? null
+          : trafficDelay! < 60
+              ? tr('Traffic is light')
+              : tr('+{n} min because of traffic', {'n': (trafficDelay! / 60).round()});
       middle = Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-        Text(mins < 60 ? '$mins min' : '${mins ~/ 60} h ${mins % 60} min',
+        Text(fmtMin(mins * 60.0),
             style: const TextStyle(color: Color(0xFF7CE38B), fontSize: 20, fontWeight: FontWeight.w800)),
-        Text('${_TurnBanner.dist(remaining!)} · arrive $hhmm${delay == null ? '' : ' · $delay'}',
+        Text('${_TurnBanner.dist(remaining!)} · ${tr('arrive {t}', {'t': hhmm})}${delay == null ? '' : ' · $delay'}',
             maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white60, fontSize: 12)),
       ]);
     } else {
@@ -1270,7 +1288,7 @@ class _DriveBar extends StatelessWidget {
                 ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white70))
                 : const Icon(Icons.search, color: Colors.white70, size: 20),
             const SizedBox(width: 10),
-            Text(routing ? 'Finding routes…' : 'Where to?', style: const TextStyle(color: Colors.white70, fontSize: 16)),
+            Text(routing ? tr('Finding routes…') : tr('Where to?'), style: const TextStyle(color: Colors.white70, fontSize: 16)),
           ]),
         ),
       );
@@ -1295,7 +1313,7 @@ class _DriveBar extends StatelessWidget {
           child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
             Text(speedKmh.round().toString(),
                 style: TextStyle(color: limit > 0 && speedKmh > limit + 3 ? const Color(0xFFFF5A52) : Colors.white, fontSize: 20, fontWeight: FontWeight.w800, height: 1.0, fontFeatures: [FontFeature.tabularFigures()])),
-            const Text('km/h', style: TextStyle(color: Colors.white54, fontSize: 9)),
+            Text(tr('km/h'), style: const TextStyle(color: Colors.white54, fontSize: 9)),
           ]),
         ),
         if (limit > 0) ...[
@@ -1319,7 +1337,7 @@ class _DriveBar extends StatelessWidget {
           const SizedBox(width: 6),
           IconButton.filled(
             onPressed: onEnd,
-            tooltip: 'End route',
+            tooltip: tr('End route'),
             style: IconButton.styleFrom(backgroundColor: const Color(0xFF8B1E24)),
             icon: const Icon(Icons.close),
           ),
@@ -1338,7 +1356,7 @@ class _RecentreButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Align(
-        alignment: Alignment.centerLeft,
+        alignment: AlignmentDirectional.centerStart,
         child: Padding(
           padding: const EdgeInsets.only(bottom: 10),
           child: FilledButton.icon(
@@ -1350,7 +1368,7 @@ class _RecentreButton extends StatelessWidget {
               elevation: 4,
             ),
             icon: const Icon(Icons.navigation, size: 20),
-            label: Text('Re-centre · ${view.label}', style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15)),
+            label: Text(tr('Re-centre · {view}', {'view': tr(view.label)}), style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15)),
           ),
         ),
       );
@@ -1367,9 +1385,9 @@ class _CameraBanner extends StatelessWidget {
     final limit = alert.camera.limit;
     final fast = limit > 0 && speedKmh > limit;
     final d = alert.distance;
-    final dist = d < 30 ? 'here' : 'in ${d < 1000 ? '${(d / 10).round() * 10} m' : '${(d / 1000).toStringAsFixed(1)} km'}';
+    final dist = d < 30 ? tr('here') : tr('in {d}', {'d': fmtDist(d)});
     return Align(
-      alignment: Alignment.topLeft,
+      alignment: AlignmentDirectional.topStart,
       child: Container(
         padding: const EdgeInsets.fromLTRB(8, 6, 12, 6),
         decoration: BoxDecoration(
@@ -1381,7 +1399,7 @@ class _CameraBanner extends StatelessWidget {
         child: Row(mainAxisSize: MainAxisSize.min, children: [
           const Icon(Icons.camera_alt_rounded, color: Colors.white, size: 20),
           const SizedBox(width: 8),
-          Text('Speed camera $dist', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 14)),
+          Text(tr('Speed camera {dist}', {'dist': dist}), style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 14)),
           if (limit > 0) ...[
             const SizedBox(width: 10),
             Container(
@@ -1398,7 +1416,7 @@ class _CameraBanner extends StatelessWidget {
           ],
           if (fast) ...[
             const SizedBox(width: 8),
-            const Text('SLOW DOWN', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: 12, letterSpacing: 0.6)),
+            Text(tr('SLOW DOWN'), style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: 12, letterSpacing: 0.6)),
           ],
         ]),
       ),
@@ -1420,20 +1438,20 @@ class _MapButtons extends StatelessWidget {
       fixedSize: const Size(46, 46),
     );
     return Align(
-      alignment: Alignment.centerRight,
+      alignment: AlignmentDirectional.centerEnd,
       child: Padding(
         padding: const EdgeInsets.only(bottom: 10),
         child: Column(mainAxisSize: MainAxisSize.min, children: [
           IconButton(
             onPressed: onOptions,
             style: style,
-            tooltip: 'Map options',
+            tooltip: tr('Map options'),
             icon: Icon(theme.arcade ? Icons.sports_esports : Icons.layers_outlined),
           ),
           const SizedBox(height: 8),
-          IconButton(onPressed: onTools, style: style, tooltip: 'Test tools', icon: const Icon(Icons.science_outlined)),
+          IconButton(onPressed: onTools, style: style, tooltip: tr('Test tools'), icon: const Icon(Icons.science_outlined)),
           const SizedBox(height: 8),
-          IconButton(onPressed: onMe, style: style, tooltip: 'Move to my location', icon: const Icon(Icons.my_location)),
+          IconButton(onPressed: onMe, style: style, tooltip: tr('Move to my location'), icon: const Icon(Icons.my_location)),
         ]),
       ),
     );
@@ -1484,21 +1502,21 @@ class _ToolsSheetState extends State<_ToolsSheet> {
       child: Padding(
         padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
         child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-          const Text('POSITION', style: head),
+          Text(tr('POSITION'), style: head),
           const SizedBox(height: 8),
           SizedBox(
             width: double.infinity,
             child: SegmentedButton<bool>(
-              segments: const [
-                ButtonSegment(value: false, label: Text('Simulated'), icon: Icon(Icons.play_circle_outline)),
-                ButtonSegment(value: true, label: Text('Live GPS'), icon: Icon(Icons.gps_fixed)),
+              segments: [
+                ButtonSegment(value: false, label: Text(tr('Simulated')), icon: const Icon(Icons.play_circle_outline)),
+                ButtonSegment(value: true, label: Text(tr('Live GPS')), icon: const Icon(Icons.gps_fixed)),
               ],
               selected: {h._live},
               onSelectionChanged: (s) => _run(() => h._useSource(live: s.first)),
             ),
           ),
           const SizedBox(height: 16),
-          const Text('RECORD', style: head),
+          Text(tr('RECORD'), style: head),
           const SizedBox(height: 8),
           Row(children: [
             Expanded(
@@ -1506,7 +1524,7 @@ class _ToolsSheetState extends State<_ToolsSheet> {
                 onPressed: h._capture.active ? null : () => _run(h._toggleRecording),
                 style: FilledButton.styleFrom(backgroundColor: h._logger.recording ? const Color(0xFFD7262E) : const Color(0xFF2E5BFF)),
                 icon: Icon(h._logger.recording ? Icons.stop : Icons.fiber_manual_record),
-                label: Text(h._logger.recording ? 'Stop sensor log' : 'Sensor log'),
+                label: Text(tr(h._logger.recording ? 'Stop sensor log' : 'Sensor log')),
               ),
             ),
             const SizedBox(width: 8),
@@ -1515,12 +1533,12 @@ class _ToolsSheetState extends State<_ToolsSheet> {
                 onPressed: () => _run(h._toggleCapture),
                 style: FilledButton.styleFrom(backgroundColor: h._capture.active ? const Color(0xFFD7262E) : const Color(0xFF3A4656)),
                 icon: Icon(h._capture.active ? Icons.videocam_off : Icons.videocam),
-                label: Text(h._capture.active ? 'Stop capture' : 'Road capture'),
+                label: Text(tr(h._capture.active ? 'Stop capture' : 'Road capture')),
               ),
             ),
           ]),
           const SizedBox(height: 16),
-          const Text('SENSORS AND DETECTOR', style: head),
+          Text(tr('SENSORS AND DETECTOR'), style: head),
           const SizedBox(height: 8),
           Row(children: [
             Expanded(child: stat(h._lastPos == null ? '—' : '±${h._lastPos!.accuracy.round()} m', 'GPS')),
@@ -1568,10 +1586,10 @@ IconData _themeIcon(MapTheme t) => switch (t) {
       MapTheme.toy => Icons.toys_outlined,
     };
 
-String _themeHint(MapTheme t) => switch (t) {
+String _themeHint(MapTheme t) => tr(switch (t) {
       MapTheme.night => 'Dark, calm colours for driving at night.',
       MapTheme.day => 'Light map for daytime.',
       MapTheme.game => 'Bright city, 3D car and working 3D traffic lights.',
       MapTheme.neon => 'Dark city with glowing road edges and a neon route; 3D car and lights.',
       MapTheme.toy => 'Soft toy-town colours, pastel buildings; 3D car and lights.',
-    };
+    });

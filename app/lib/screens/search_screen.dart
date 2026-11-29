@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../l10n/lang.dart';
 import '../nav/saved_places.dart';
 import '../nav/search.dart';
 
@@ -68,7 +69,7 @@ class _SearchScreenState extends State<SearchScreen> {
     await _reloadSaved();
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-      content: Text('Saved as ${slot == 'home' ? 'Home' : slot == 'work' ? 'Work' : label}'),
+      content: Text(tr('Saved as {name}', {'name': slot == 'home' ? tr('Home') : slot == 'work' ? tr('Work') : label})),
       duration: const Duration(seconds: 2),
     ));
   }
@@ -78,11 +79,11 @@ class _SearchScreenState extends State<SearchScreen> {
     return showDialog<String>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Name this place'),
-        content: TextField(controller: c, autofocus: true, decoration: const InputDecoration(hintText: 'Gym, School, Club ...')),
+        title: Text(tr('Name this place')),
+        content: TextField(controller: c, autofocus: true, decoration: InputDecoration(hintText: tr('Gym, School, Club ...'))),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
-          TextButton(onPressed: () => Navigator.pop(ctx, c.text.trim().isEmpty ? initial : c.text.trim()), child: const Text('Save')),
+          TextButton(onPressed: () => Navigator.pop(ctx), child: Text(tr('Cancel'))),
+          TextButton(onPressed: () => Navigator.pop(ctx, c.text.trim().isEmpty ? initial : c.text.trim()), child: Text(tr('Save'))),
         ],
       ),
     );
@@ -103,7 +104,7 @@ class _SearchScreenState extends State<SearchScreen> {
           ])
             ListTile(
               leading: Icon(icon, color: Colors.white),
-              title: Text(label, style: const TextStyle(color: Colors.white)),
+              title: Text(tr(label), style: const TextStyle(color: Colors.white)),
               onTap: () => Navigator.pop(ctx, s),
             ),
         ]),
@@ -119,15 +120,15 @@ class _SearchScreenState extends State<SearchScreen> {
       backgroundColor: const Color(0xFF17202A),
       builder: (ctx) => SafeArea(
         child: Column(mainAxisSize: MainAxisSize.min, children: [
-          ListTile(title: Text('${s.label} · ${s.place.name}', style: const TextStyle(color: Colors.white54))),
+          ListTile(title: Text('${_label(s)} · ${s.place.name}', style: const TextStyle(color: Colors.white54))),
           ListTile(
             leading: const Icon(Icons.edit_location_alt, color: Colors.white),
-            title: const Text('Change place', style: TextStyle(color: Colors.white)),
+            title: Text(tr('Change place'), style: const TextStyle(color: Colors.white)),
             onTap: () => Navigator.pop(ctx, 'change'),
           ),
           ListTile(
             leading: const Icon(Icons.delete_outline, color: Colors.white),
-            title: const Text('Remove', style: TextStyle(color: Colors.white)),
+            title: Text(tr('Remove'), style: const TextStyle(color: Colors.white)),
             onTap: () => Navigator.pop(ctx, 'remove'),
           ),
         ]),
@@ -195,12 +196,15 @@ class _SearchScreenState extends State<SearchScreen> {
     if (s == null) {
       _startAssign(slot);
     } else {
-      Navigator.pop(context, Place(s.label, s.place.name, s.place.lon, s.place.lat, kind: slot));
+      Navigator.pop(context, Place(_label(s), s.place.name, s.place.lon, s.place.lat, kind: slot));
     }
   }
 
+  /// Home and Work in the current language; favourites keep the name the driver gave.
+  static String _label(SavedPlace s) => s.slot == 'fav' ? s.label : tr(s.label);
+
   void _searchCategory(Category c) {
-    _ctrl.text = c.label;
+    _ctrl.text = tr(c.label);
     _changed(c.words.first);
   }
 
@@ -268,9 +272,9 @@ class _SearchScreenState extends State<SearchScreen> {
               const SizedBox(width: 10),
               Expanded(
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text(label, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600)),
+                  Text(tr(label), style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600)),
                   Text(
-                    s == null ? 'Set ${label.toLowerCase()}' : _dist(s.place.metresFrom(widget.lon, widget.lat)),
+                    s == null ? tr('Set ${label.toLowerCase()}') : _dist(s.place.metresFrom(widget.lon, widget.lat)),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(color: Colors.white54, fontSize: 12),
@@ -317,10 +321,10 @@ class _SearchScreenState extends State<SearchScreen> {
           textInputAction: TextInputAction.search,
           decoration: InputDecoration(
             hintText: switch (_assign) {
-              'home' => 'Search for your home',
-              'work' => 'Search for your work',
-              'fav' => 'Search for the place to save',
-              _ => 'Place, street, category or عربي',
+              'home' => tr('Search for your home'),
+              'work' => tr('Search for your work'),
+              'fav' => tr('Search for the place to save'),
+              _ => tr('Place, street, category or عربي'),
             },
             hintStyle: const TextStyle(color: Colors.white38),
             border: InputBorder.none,
@@ -345,18 +349,18 @@ class _SearchScreenState extends State<SearchScreen> {
             child: Row(children: [
               Expanded(
                 child: Text(
-                  'Choose ${_assign == 'fav' ? 'a place to save' : 'your ${_assign!}'}: search, or use where you are now.',
+                  tr('Choose ${_assign == 'fav' ? 'a place to save' : 'your ${_assign!}'}: search, or use where you are now.'),
                   style: const TextStyle(color: Colors.white),
                 ),
               ),
-              TextButton(onPressed: () => setState(() => _assign = null), child: const Text('Cancel')),
+              TextButton(onPressed: () => setState(() => _assign = null), child: Text(tr('Cancel'))),
             ]),
           ),
           ListTile(
             leading: const Icon(Icons.my_location, color: Colors.white70),
-            title: const Text('Use where I am now', style: TextStyle(color: Colors.white)),
+            title: Text(tr('Use where I am now'), style: const TextStyle(color: Colors.white)),
             subtitle: Text('${widget.lat.toStringAsFixed(5)}, ${widget.lon.toStringAsFixed(5)}', style: const TextStyle(color: Colors.white54)),
-            onTap: () => _pick(Place(_assign == 'home' ? 'Home' : _assign == 'work' ? 'Work' : 'Saved place',
+            onTap: () => _pick(Place(_assign == 'home' ? 'Home' : _assign == 'work' ? 'Work' : tr('Saved place'),
                 '${widget.lat.toStringAsFixed(5)}, ${widget.lon.toStringAsFixed(5)}', widget.lon, widget.lat, kind: 'pin')),
           ),
         ],
@@ -374,7 +378,7 @@ class _SearchScreenState extends State<SearchScreen> {
             child: Wrap(spacing: 8, runSpacing: 8, children: [
               for (final c in categories)
                 ActionChip(
-                  label: Text(c.label),
+                  label: Text(tr(c.label)),
                   onPressed: () => _searchCategory(c),
                   backgroundColor: const Color(0xFF243140),
                   labelStyle: const TextStyle(color: Colors.white),
@@ -385,43 +389,43 @@ class _SearchScreenState extends State<SearchScreen> {
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 14, 4, 0),
             child: Row(children: [
-              const Expanded(child: Text('SAVED', style: head)),
+              Expanded(child: Text(tr('SAVED'), style: head)),
               TextButton.icon(
                 onPressed: () => _startAssign('fav'),
                 icon: const Icon(Icons.add, size: 18),
-                label: const Text('Add'),
+                label: Text(tr('Add')),
               ),
             ]),
           ),
           ..._saved.where((s) => s.slot == 'fav').map(_favTile),
           if (!_saved.any((s) => s.slot == 'fav'))
-            const Padding(
-              padding: EdgeInsets.fromLTRB(16, 0, 16, 4),
-              child: Text('Tap the star on any result to save it.', style: TextStyle(color: Colors.white38, fontSize: 13)),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
+              child: Text(tr('Tap the star on any result to save it.'), style: const TextStyle(color: Colors.white38, fontSize: 13)),
             ),
-          if (_recent.isNotEmpty) const Padding(padding: EdgeInsets.fromLTRB(16, 14, 16, 4), child: Text('RECENT', style: head)),
+          if (_recent.isNotEmpty) Padding(padding: const EdgeInsets.fromLTRB(16, 14, 16, 4), child: Text(tr('RECENT'), style: head)),
           ..._recent.map((p) => _tile(p, recent: true)),
         ],
         if (!empty && _local.isNotEmpty)
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 14, 16, 4),
-            child: Text(_category != null ? 'NEAREST ${_category!.label.toUpperCase()}' : 'ON THE MAP', style: head),
+            child: Text(_category != null ? tr('NEAREST {cat}', {'cat': Lang.ar ? tr(_category!.label) : _category!.label.toUpperCase()}) : tr('ON THE MAP'), style: head),
           ),
         if (!empty) ..._local.map(_tile),
         if (!empty && (_online.isNotEmpty || _loadingOnline))
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 14, 16, 4),
             child: Row(children: [
-              Text('MORE RESULTS (${PlaceSearch.onlineSource.toUpperCase()})', style: head),
+              Text(tr('MORE RESULTS ({src})', {'src': PlaceSearch.onlineSource.toUpperCase()}), style: head),
               const SizedBox(width: 8),
               if (_loadingOnline) const SizedBox(width: 12, height: 12, child: CircularProgressIndicator(strokeWidth: 2)),
             ]),
           ),
         if (!empty) ..._online.map(_tile),
         if (_ctrl.text.length >= 2 && _local.isEmpty && _online.isEmpty && !_loadingOnline)
-          const Padding(
-            padding: EdgeInsets.all(24),
-            child: Text('Nothing found. Press search on the keyboard to also ask OpenStreetMap.', style: TextStyle(color: Colors.white54)),
+          Padding(
+            padding: const EdgeInsets.all(24),
+            child: Text(tr('Nothing found. Press search on the keyboard to also ask OpenStreetMap.'), style: const TextStyle(color: Colors.white54)),
           ),
       ]),
     );
