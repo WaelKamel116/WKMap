@@ -130,12 +130,12 @@ final class CarPlayBridge: NSObject {
   }
 
   private func setBarButtons(navigating: Bool) {
-    guard let t = mapTemplate else { return }
-    t.leadingNavigationBarButtons = [
+    guard let tpl = mapTemplate else { return }
+    tpl.leadingNavigationBarButtons = [
       CPBarButton(title: t("Places")) { [weak self] _ in self?.showPlaces() },
       CPBarButton(title: t("Search")) { [weak self] _ in self?.showSearch() },
     ]
-    t.trailingNavigationBarButtons = navigating
+    tpl.trailingNavigationBarButtons = navigating
       ? [CPBarButton(title: t("End")) { [weak self] _ in self?.phone?.invokeMethod("end", arguments: nil) }]
       : [CPBarButton(title: t("Move map")) { [weak self] _ in self?.mapTemplate?.showPanningInterface(animated: true) }]
   }
@@ -246,12 +246,12 @@ final class CarPlayBridge: NSObject {
   }
 
   private func showAlert(title: String, subtitle: String?) {
-    guard let t = mapTemplate else { return }
-    if t.currentNavigationAlert != nil { t.dismissNavigationAlert(animated: false) { _ in } }
+    guard let tpl = mapTemplate else { return }
+    if tpl.currentNavigationAlert != nil { tpl.dismissNavigationAlert(animated: false) { _ in } }
     let alert = CPNavigationAlert(titleVariants: [title], subtitleVariants: subtitle.map { [$0] } ?? [], image: nil,
                                   primaryAction: CPAlertAction(title: t("OK"), style: .default) { _ in },
                                   secondaryAction: nil, duration: 8)
-    t.present(navigationAlert: alert, animated: true)
+    tpl.present(navigationAlert: alert, animated: true)
   }
 }
 
