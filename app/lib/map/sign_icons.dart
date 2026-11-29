@@ -140,6 +140,88 @@ class SignIcons {
       });
 
   /// Street-name plate: blue, white border, Arabic name above the English one.
+  /// Landmark kinds: icon and colour.
+  static const landmarkStyle = <String, (IconData, Color)>{
+    'mall': (Icons.local_mall, Color(0xFFE0457B)),
+    'hospital': (Icons.local_hospital, Color(0xFFE53935)),
+    'uni': (Icons.school, Color(0xFF7E57C2)),
+    'station': (Icons.train, Color(0xFF1E88E5)),
+    'airport': (Icons.flight, Color(0xFF1565C0)),
+    'mosque': (Icons.mosque, Color(0xFF2E7D32)),
+    'church': (Icons.church, Color(0xFF5D4037)),
+    'park': (Icons.park, Color(0xFF43A047)),
+    'stadium': (Icons.stadium, Color(0xFF00897B)),
+    'museum': (Icons.museum, Color(0xFF8D6E63)),
+    'hotel': (Icons.hotel, Color(0xFF3949AB)),
+    'gov': (Icons.account_balance, Color(0xFF546E7A)),
+    'police': (Icons.local_police, Color(0xFF283593)),
+    'cinema': (Icons.movie, Color(0xFFAD1457)),
+    'fuel': (Icons.local_gas_station, Color(0xFFF57C00)),
+  };
+
+  /// Height of the icon part of a landmark picture: the point sits at its centre.
+  static const landmarkIconY = 26.0;
+
+  static void _haloText(Canvas c, String s, double cx, double y, TextStyle style, Color fill, Color halo, double maxWidth) {
+    final dir = RegExp(r'[؀-ۿ]').hasMatch(s) ? TextDirection.rtl : TextDirection.ltr;
+    for (final paint in [
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 4
+        ..color = halo,
+      Paint()..color = fill,
+    ]) {
+      final tp = TextPainter(
+        text: TextSpan(text: s, style: style.copyWith(foreground: paint)),
+        textDirection: dir,
+        maxLines: 1,
+        ellipsis: '…',
+      )..layout(maxWidth: maxWidth);
+      tp.paint(c, Offset(cx - tp.width / 2, y - tp.height / 2));
+    }
+  }
+
+  /// A landmark on the map: coloured round icon with the name under it (English
+  /// over Arabic). Districts ('area') are just the name, English in spaced capitals.
+  static Future<Uint8List> landmark(int index, String cat, String en, String ar) {
+    const w = 260.0;
+    if (cat == 'area') {
+      final two = en.isNotEmpty && ar.isNotEmpty;
+      final h = two ? 58.0 : 34.0;
+      return _draw('lm-$index', w, h, (c) {
+        const fill = Color(0xFFE8EEF5), halo = Color(0xCC0E141B);
+        if (en.isNotEmpty) {
+          _haloText(c, en.toUpperCase(), w / 2, 17,
+              const TextStyle(fontSize: 19, fontWeight: FontWeight.w700, height: 1.0, letterSpacing: 1.6), fill, halo, w - 8);
+        }
+        if (ar.isNotEmpty) {
+          _haloText(c, ar, w / 2, two ? 43 : 17, TextStyle(fontSize: two ? 18 : 21, fontWeight: FontWeight.w600, height: 1.0), fill, halo,
+              w - 8);
+        }
+      });
+    }
+    final (icon, color) = landmarkStyle[cat] ?? (Icons.place, const Color(0xFF607D8B));
+    final lines = [if (en.isNotEmpty) en, if (ar.isNotEmpty) ar];
+    final h = landmarkIconY * 2 + 6 + lines.length * 24.0;
+    return _draw('lm-$index', w, h, (c) {
+      const r = 20.0, cx = w / 2, cy = landmarkIconY;
+      c.drawCircle(const Offset(cx, cy + 2), r + 2,
+          Paint()
+            ..color = const Color(0x55000000)
+            ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 3));
+      c.drawCircle(const Offset(cx, cy), r + 3, Paint()..color = Colors.white);
+      c.drawCircle(const Offset(cx, cy), r, Paint()..color = color);
+      _icon(c, icon, const Offset(cx, cy), 24, Colors.white);
+      var y = landmarkIconY * 2 + 14;
+      final textColor = Color.lerp(color, Colors.black, 0.35)!;
+      for (final s in lines) {
+        _haloText(c, s, cx, y, TextStyle(fontSize: s == en ? 19 : 17, fontWeight: FontWeight.w700, height: 1.0), textColor, Colors.white,
+            w - 8);
+        y += 24;
+      }
+    });
+  }
+
   static Future<Uint8List> name(int index, String en, String ar) {
     const w = 300.0;
     final two = en.isNotEmpty && ar.isNotEmpty;

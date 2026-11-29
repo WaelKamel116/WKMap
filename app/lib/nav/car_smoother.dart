@@ -13,12 +13,25 @@ import 'match_data.dart';
 /// * Off the mapped roads: the car moves along its heading, and the heading
 ///   between fixes comes from the gyroscope (see [GyroHeading]) instead of
 ///   staying frozen until the next fix.
-/// * Drawn position, heading and height ease towards the prediction, so
-///   corrections slide in instead of jumping.
+/// * No lag: a fix describes where the car was when the GPS measured it
+///   (its own timestamp), and the chip's filtering adds a little more delay.
+///   The car is drawn where it is *now*: the prediction runs from the fix time
+///   plus [lead]. Corrections are blended in as a shrinking offset on top of
+///   the prediction, so the drawn car never trails it (easing straight towards
+///   a moving target would leave it speed/rate metres behind: 4 m at 50 km/h).
 class CarSmoother {
+  /// Extra delay of the GPS chip's own filtering and of drawing, seconds.
+  static const lead = 0.35;
+
+  /// The time now (tests replace it).
+  DateTime Function() clock = DateTime.now;
+
   Vec? _fix;
   double _speed = 0, _height = 0;
   DateTime _fixAt = DateTime.now();
+  bool _rebase = false;
+  Vec _off = const Vec(0, 0); // drawn - predicted, fades out
+  double _hOff = 0;
   double _drHeading = 0; // dead-reckoning heading (gyro between fixes)
 
   MatchLine? _line;
@@ -34,7 +47,10 @@ class CarSmoother {
   bool get onRoad => _line != null;
 
   /// New GPS fix. [match] is the road from the map matcher (null off the mapped roads).
-  void addFix(Vec p, {required double speed, required double gpsHeading, required double deckHeight, Candidate? match}) {
+  ///
+  /// [time] is when the fix was measured (null or implausible: now).
+  void addFix(Vec p,
+      {required double speed, required double gpsHeading, required double deckHeight, Candidate? match, DateTime? time}) {
     gyro.onFix(gpsHeading, speed);
     var target = p;
     if (match != null) {
@@ -55,16 +71,23 @@ class CarSmoother {
       final d = ((gpsHeading - _drHeading + 540) % 360) - 180;
       _drHeading = (_drHeading + d * (gyro.trusted ? 0.35 : 1.0) + 360) % 360;
     }
-    if (pos == null || (target - pos!).length > 120) {
+    final jump = pos == null || (target - pos!).length > 120;
+    if (jump) {
       // first fix, or a jump (simulation restarted, GPS reacquired): no easing
       pos = target;
       heading = _drHeading = match == null ? gpsHeading : _roadHeading(match.s);
       height = deckHeight;
+      _off = const Vec(0, 0);
+      _hOff = 0;
     }
+    _rebase = !jump;
     _fix = target;
     _speed = speed < 0.8 ? 0 : speed; // standing still: no creeping
     _height = deckHeight;
-    _fixAt = DateTime.now();
+    final now = clock();
+    final age = time == null ? -1 : now.difference(time).inMilliseconds;
+    // phone and GPS clocks can disagree: trust the stamp only when it is plausible
+    _fixAt = age >= 0 && age < 2000 ? time! : now;
   }
 
   /// Gyroscope turn rate, degrees per second clockwise (compass direction).
@@ -79,7 +102,8 @@ class CarSmoother {
   void step(double dt) {
     final f = _fix, p = pos;
     if (f == null || p == null) return;
-    final age = math.min(DateTime.now().difference(_fixAt).inMilliseconds / 1000.0, _line != null ? 8.0 : 1.5);
+    final lead = _speed > 0 ? CarSmoother.lead : 0.0;
+    final age = math.min(clock().difference(_fixAt).inMilliseconds / 1000.0 + lead, _line != null ? 8.0 : 2.5);
     Vec predicted;
     double targetHeading;
     final line = _line;
@@ -104,10 +128,17 @@ class CarSmoother {
       final r = _drHeading * math.pi / 180;
       predicted = f + Vec(math.sin(r), math.cos(r)) * (_speed * age);
     }
-    final k = 1 - math.exp(-dt * 3.5);
-    pos = p + (predicted - p) * k;
-    final d = ((targetHeading - heading + 540) % 360) - 180;
-    heading = (heading + d * (1 - math.exp(-dt * 4)) + 360) % 360;
+    if (_rebase) {
+      // a new fix moved the prediction: keep the car where it is drawn and fade the difference out
+      _rebase = false;
+      _off = p - predicted;
+      if (_off.length > 60) _off = const Vec(0, 0);
+      _hOff = ((heading - targetHeading + 540) % 360) - 180;
+    }
+    _off = _off * math.exp(-dt * 2.5);
+    _hOff *= math.exp(-dt * 3);
+    pos = predicted + _off;
+    heading = (targetHeading + _hOff + 360) % 360;
     height += (_height - height) * (1 - math.exp(-dt * 2.5));
   }
 

@@ -2,12 +2,15 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../nav/saved_places.dart';
 import '../nav/search.dart';
 
 /// Type a place, street, category or coordinates; pick one to plan a route there.
+/// Home, Work and favourites sit at the top; the star on a result saves it.
 class SearchScreen extends StatefulWidget {
-  const SearchScreen({super.key, required this.search, this.lon = 31.37, this.lat = 30.05});
+  const SearchScreen({super.key, required this.search, required this.saved, this.lon = 31.37, this.lat = 30.05});
   final PlaceSearch search;
+  final SavedPlaces saved;
   final double lon, lat;
 
   @override
@@ -21,6 +24,11 @@ class _SearchScreenState extends State<SearchScreen> {
   Category? _category;
   bool _loadingOnline = false;
   int _seq = 0;
+  List<SavedPlace> _saved = const [];
+
+  /// While set ('home', 'work' or 'fav'), picking a result saves it there instead of driving.
+  String? _assign;
+  final _focus = FocusNode();
 
   @override
   void initState() {
@@ -28,6 +36,110 @@ class _SearchScreenState extends State<SearchScreen> {
     widget.search.recent().then((r) {
       if (mounted) setState(() => _recent = r);
     });
+    _reloadSaved();
+  }
+
+  Future<void> _reloadSaved() async {
+    final s = await widget.saved.all();
+    if (mounted) setState(() => _saved = s);
+  }
+
+  SavedPlace? _slot(String s) {
+    for (final p in _saved) {
+      if (p.slot == s) return p;
+    }
+    return null;
+  }
+
+  void _startAssign(String slot) {
+    setState(() => _assign = slot);
+    _ctrl.clear();
+    _changed('');
+    _focus.requestFocus();
+  }
+
+  Future<void> _saveTo(String slot, Place p) async {
+    String? label;
+    if (slot == 'fav') {
+      label = await _askName(p.name);
+      if (label == null) return;
+    }
+    await widget.saved.save(slot, p, label: label);
+    await _reloadSaved();
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      content: Text('Saved as ${slot == 'home' ? 'Home' : slot == 'work' ? 'Work' : label}'),
+      duration: const Duration(seconds: 2),
+    ));
+  }
+
+  Future<String?> _askName(String initial) {
+    final c = TextEditingController(text: initial);
+    return showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Name this place'),
+        content: TextField(controller: c, autofocus: true, decoration: const InputDecoration(hintText: 'Gym, School, Club ...')),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+          TextButton(onPressed: () => Navigator.pop(ctx, c.text.trim().isEmpty ? initial : c.text.trim()), child: const Text('Save')),
+        ],
+      ),
+    );
+  }
+
+  /// Star on a result: save it as Home, Work or a favourite.
+  Future<void> _saveMenu(Place p) async {
+    final slot = await showModalBottomSheet<String>(
+      context: context,
+      backgroundColor: const Color(0xFF17202A),
+      builder: (ctx) => SafeArea(
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          ListTile(title: Text(p.name, style: const TextStyle(color: Colors.white54))),
+          for (final (s, icon, label) in [
+            ('home', Icons.home, 'Save as Home'),
+            ('work', Icons.work, 'Save as Work'),
+            ('fav', Icons.star, 'Add to favourites'),
+          ])
+            ListTile(
+              leading: Icon(icon, color: Colors.white),
+              title: Text(label, style: const TextStyle(color: Colors.white)),
+              onTap: () => Navigator.pop(ctx, s),
+            ),
+        ]),
+      ),
+    );
+    if (slot != null) await _saveTo(slot, p);
+  }
+
+  /// Long press on a saved place: change or remove it.
+  Future<void> _editSaved(SavedPlace s) async {
+    final a = await showModalBottomSheet<String>(
+      context: context,
+      backgroundColor: const Color(0xFF17202A),
+      builder: (ctx) => SafeArea(
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          ListTile(title: Text('${s.label} · ${s.place.name}', style: const TextStyle(color: Colors.white54))),
+          ListTile(
+            leading: const Icon(Icons.edit_location_alt, color: Colors.white),
+            title: const Text('Change place', style: TextStyle(color: Colors.white)),
+            onTap: () => Navigator.pop(ctx, 'change'),
+          ),
+          ListTile(
+            leading: const Icon(Icons.delete_outline, color: Colors.white),
+            title: const Text('Remove', style: TextStyle(color: Colors.white)),
+            onTap: () => Navigator.pop(ctx, 'remove'),
+          ),
+        ]),
+      ),
+    );
+    if (a == 'remove') {
+      await widget.saved.remove(s);
+      await _reloadSaved();
+    } else if (a == 'change') {
+      if (s.slot == 'fav') await widget.saved.remove(s);
+      _startAssign(s.slot);
+    }
   }
 
   void _changed(String q, {bool submitted = false}) {
@@ -65,8 +177,26 @@ class _SearchScreenState extends State<SearchScreen> {
   }
 
   void _pick(Place p) {
+    final slot = _assign;
+    if (slot != null) {
+      setState(() => _assign = null);
+      _ctrl.clear();
+      _changed('');
+      _saveTo(slot, p);
+      return;
+    }
     widget.search.remember(p);
     Navigator.pop(context, p);
+  }
+
+  /// Home / Work button: drive there, or choose it when not set yet.
+  void _goSlot(String slot) {
+    final s = _slot(slot);
+    if (s == null) {
+      _startAssign(slot);
+    } else {
+      Navigator.pop(context, Place(s.label, s.place.name, s.place.lon, s.place.lat, kind: slot));
+    }
   }
 
   void _searchCategory(Category c) {
@@ -78,12 +208,15 @@ class _SearchScreenState extends State<SearchScreen> {
   void dispose() {
     _debounce?.cancel();
     _ctrl.dispose();
+    _focus.dispose();
     super.dispose();
   }
 
   static String _dist(double m) => m < 950 ? '${(m / 10).round() * 10} m' : m < 9500 ? '${(m / 1000).toStringAsFixed(1)} km' : '${(m / 1000).round()} km';
 
   IconData _icon(Place p) => switch (p.kind) {
+        'home' => Icons.home,
+        'work' => Icons.work,
         'road' => Icons.add_road,
         'pin' => Icons.push_pin_outlined,
         'shopping_mall' || 'department_store' || 'mall' => Icons.local_mall_outlined,
@@ -110,7 +243,56 @@ class _SearchScreenState extends State<SearchScreen> {
       leading: Icon(recent ? Icons.history : _icon(p), color: Colors.white70),
       title: Text(p.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white)),
       subtitle: sub.isEmpty ? null : Text(sub, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white54)),
+      trailing: _assign != null
+          ? null
+          : IconButton(icon: const Icon(Icons.star_border, color: Colors.white38), tooltip: 'Save', onPressed: () => _saveMenu(p)),
       onTap: () => _pick(p),
+      onLongPress: () => _saveMenu(p),
+    );
+  }
+
+  Widget _slotButton(String slot, IconData icon, String label) {
+    final s = _slot(slot);
+    return Expanded(
+      child: Material(
+        color: const Color(0xFF1B2733),
+        borderRadius: BorderRadius.circular(12),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(12),
+          onTap: () => _goSlot(slot),
+          onLongPress: s == null ? null : () => _editSaved(s),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            child: Row(children: [
+              CircleAvatar(radius: 18, backgroundColor: const Color(0xFF2F6FDE), child: Icon(icon, color: Colors.white, size: 20)),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(label, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600)),
+                  Text(
+                    s == null ? 'Set ${label.toLowerCase()}' : _dist(s.place.metresFrom(widget.lon, widget.lat)),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(color: Colors.white54, fontSize: 12),
+                  ),
+                ]),
+              ),
+            ]),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _favTile(SavedPlace s) {
+    final d = s.place.metresFrom(widget.lon, widget.lat);
+    return ListTile(
+      leading: const Icon(Icons.star, color: Color(0xFFFFC107)),
+      title: Text(s.label, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white)),
+      subtitle: Text([_dist(d), if (s.place.name != s.label) s.place.name].join(' · '),
+          maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white54)),
+      onTap: () => Navigator.pop(context, Place(s.label, s.place.name, s.place.lon, s.place.lat, kind: s.place.kind)),
+      onLongPress: () => _editSaved(s),
     );
   }
 
@@ -126,15 +308,21 @@ class _SearchScreenState extends State<SearchScreen> {
         titleSpacing: 0,
         title: TextField(
           controller: _ctrl,
+          focusNode: _focus,
           autofocus: true,
           onChanged: _changed,
           onSubmitted: (q) => _changed(q, submitted: true),
           style: const TextStyle(color: Colors.white, fontSize: 18),
           cursorColor: Colors.white,
           textInputAction: TextInputAction.search,
-          decoration: const InputDecoration(
-            hintText: 'Place, street, category or عربي',
-            hintStyle: TextStyle(color: Colors.white38),
+          decoration: InputDecoration(
+            hintText: switch (_assign) {
+              'home' => 'Search for your home',
+              'work' => 'Search for your work',
+              'fav' => 'Search for the place to save',
+              _ => 'Place, street, category or عربي',
+            },
+            hintStyle: const TextStyle(color: Colors.white38),
             border: InputBorder.none,
           ),
         ),
@@ -150,7 +338,37 @@ class _SearchScreenState extends State<SearchScreen> {
         ],
       ),
       body: ListView(children: [
-        if (empty) ...[
+        if (_assign != null) ...[
+          Container(
+            color: const Color(0xFF243B55),
+            padding: const EdgeInsets.fromLTRB(16, 10, 4, 10),
+            child: Row(children: [
+              Expanded(
+                child: Text(
+                  'Choose ${_assign == 'fav' ? 'a place to save' : 'your ${_assign!}'}: search, or use where you are now.',
+                  style: const TextStyle(color: Colors.white),
+                ),
+              ),
+              TextButton(onPressed: () => setState(() => _assign = null), child: const Text('Cancel')),
+            ]),
+          ),
+          ListTile(
+            leading: const Icon(Icons.my_location, color: Colors.white70),
+            title: const Text('Use where I am now', style: TextStyle(color: Colors.white)),
+            subtitle: Text('${widget.lat.toStringAsFixed(5)}, ${widget.lon.toStringAsFixed(5)}', style: const TextStyle(color: Colors.white54)),
+            onTap: () => _pick(Place(_assign == 'home' ? 'Home' : _assign == 'work' ? 'Work' : 'Saved place',
+                '${widget.lat.toStringAsFixed(5)}, ${widget.lon.toStringAsFixed(5)}', widget.lon, widget.lat, kind: 'pin')),
+          ),
+        ],
+        if (empty && _assign == null) ...[
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 12, 12, 0),
+            child: Row(children: [
+              _slotButton('home', Icons.home, 'Home'),
+              const SizedBox(width: 10),
+              _slotButton('work', Icons.work, 'Work'),
+            ]),
+          ),
           Padding(
             padding: const EdgeInsets.fromLTRB(12, 12, 12, 4),
             child: Wrap(spacing: 8, runSpacing: 8, children: [
@@ -164,6 +382,23 @@ class _SearchScreenState extends State<SearchScreen> {
                 ),
             ]),
           ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 14, 4, 0),
+            child: Row(children: [
+              const Expanded(child: Text('SAVED', style: head)),
+              TextButton.icon(
+                onPressed: () => _startAssign('fav'),
+                icon: const Icon(Icons.add, size: 18),
+                label: const Text('Add'),
+              ),
+            ]),
+          ),
+          ..._saved.where((s) => s.slot == 'fav').map(_favTile),
+          if (!_saved.any((s) => s.slot == 'fav'))
+            const Padding(
+              padding: EdgeInsets.fromLTRB(16, 0, 16, 4),
+              child: Text('Tap the star on any result to save it.', style: TextStyle(color: Colors.white38, fontSize: 13)),
+            ),
           if (_recent.isNotEmpty) const Padding(padding: EdgeInsets.fromLTRB(16, 14, 16, 4), child: Text('RECENT', style: head)),
           ..._recent.map((p) => _tile(p, recent: true)),
         ],

@@ -884,6 +884,55 @@ for e in search_ix.values():
         search.append(e)
 report["search: places and roads"] = len(search)
 
+# ------------------------------------------------------------------ landmarks on the map
+# Well-known places drawn on the map as an icon with the name: malls, hospitals,
+# universities, stations, big mosques and churches, parks, stadiums, museums,
+# hotels, plus district names. r = 1 (seen from far) .. 3 (only close up).
+LM_CAT = {"shopping_mall": "mall", "department_store": "mall", "superstore": "mall", "hospital": "hospital",
+          "college_university": "uni", "train_station": "station", "public_transit_facility_or_service": "station",
+          "airport": "airport", "muslim_place_of_worship": "mosque", "christian_place_of_worship": "church",
+          "place_of_worship": "mosque", "park": "park", "amusement_park": "park", "stadium_arena": "stadium",
+          "museum": "museum", "historic_site": "museum", "monument": "museum", "hotel": "hotel", "resort": "hotel",
+          "government_office": "gov", "embassy": "gov", "police_station": "police", "sport_or_recreation_club": "stadium",
+          "movie_theater": "cinema", "gas_station": "fuel", "fueling_station": "fuel",
+          "suburb": "area", "neighbourhood": "area", "district": "area", "quarter": "area"}
+AR = re.compile(r"[؀-ۿ]")
+landmarks = []
+for e in search:
+    cat = LM_CAT.get(e[2])
+    if not cat:
+        continue
+    w = e[6]
+    names = [e[0]] + [x for x in e[1].split("|") if x]
+    en = next((n for n in names if not AR.search(n)), "")
+    ar = next((n for n in names if AR.search(n)), "")
+    # well known (or both names mapped) places only; a bare shop-sized entry would clutter the map
+    need = {"area": 8, "fuel": 5, "gov": 6, "police": 5, "cinema": 6, "hotel": 6, "mosque": 5, "church": 5,
+            "hospital": 7}.get(cat, 6)
+    if w < need or len(en or ar) > 40:
+        continue
+    if cat == "area":  # districts from far; neighbourhoods and compounds only close up
+        r = 1 if e[2] in ("suburb", "district") else 3
+    else:
+        r = 1 if w >= 8 else 2 if w >= 7 else 3
+    landmarks.append({"type": "Feature", "properties": {"c": cat, "r": r, "en": en, "ar": ar},
+                      "geometry": {"type": "Point", "coordinates": [e[3], e[4]]}})
+# far-apart duplicates are fine, but two pins of one place a few metres apart are not
+landmarks.sort(key=lambda f: f["properties"]["r"])
+kept, cells = [], set()
+for f in landmarks:
+    x, y = f["geometry"]["coordinates"]
+    key = (nkey(f["properties"]["en"] or f["properties"]["ar"]), round(x / 0.004), round(y / 0.004))
+    if key in cells:
+        continue
+    cells.add(key)
+    f["properties"]["i"] = len(kept)
+    kept.append(f)
+landmarks = kept
+for f in landmarks:
+    report[f"landmarks: {f['properties']['c']}"] += 1
+report["landmarks"] = len(landmarks)
+
 # ------------------------------------------------------------------ write
 print("writing to", OUT)
 dump("route.json", {"coords": [[c[0], c[1]] for c in rd], "elev": rel, "cum": [round(c, 1) for c in cum],
@@ -949,6 +998,7 @@ match_ground = [{"name": f["properties"]["n"], "oneway": f["properties"]["ow"], 
 dump("match.json", {"bridges": match_bridges, "ground": match_ground})
 dump("signs.json", {"signs": fc(signs), "names": names})
 dump("places.json", {"places": search})
+dump("landmarks.json", fc(landmarks))
 dump("sources.json", {"report": dict(report), "attribution": [
     "Map data (c) OpenStreetMap contributors, ODbL",
     "Overture Maps Foundation (buildings, places): ODbL / CDLA-Permissive-2.0 / CC BY 4.0 per source",

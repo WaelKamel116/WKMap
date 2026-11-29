@@ -15,6 +15,7 @@ import '../map/city_tiles.dart';
 import '../map/map_layers.dart';
 import '../nav/camera_alerts.dart';
 import '../nav/car_smoother.dart';
+import '../nav/saved_places.dart';
 import '../nav/level_detector.dart';
 import '../nav/map_matcher.dart';
 import '../nav/match_data.dart';
@@ -96,6 +97,9 @@ class _DriveScreenState extends State<DriveScreen> with WidgetsBindingObserver {
   final _search = PlaceSearch();
   final _tiles = CityTiles();
   SignSet? _signs;
+  LandmarkSet? _landmarks;
+  final _saved = SavedPlaces();
+  bool _showLandmarks = true;
   bool _tilesBusy = false;
 
   // camera eased towards the chosen view, so switching views glides
@@ -174,7 +178,7 @@ class _DriveScreenState extends State<DriveScreen> with WidgetsBindingObserver {
         final xy = Geo.toXY(p.lon, p.lat);
         _matcher ??= MapMatcher(d.data);
         final match = _matcher!.update(xy, accuracy: p.accuracy, speed: p.speed, heading: p.heading, onFlyover: e.onFlyover);
-        _smooth.addFix(xy, speed: p.speed, gpsHeading: p.heading, deckHeight: e.onFlyover ? (e.mapHeight ?? 0) : 0, match: match);
+        _smooth.addFix(xy, speed: p.speed, gpsHeading: p.heading, deckHeight: e.onFlyover ? (e.mapHeight ?? 0) : 0, match: match, time: p.time);
         _trackProgress(match?.point ?? xy);
         final alert = _cams?.update(match?.point ?? xy, p.heading, p.speed);
         if (alert != null && alert.isNew) {
@@ -256,6 +260,7 @@ class _DriveScreenState extends State<DriveScreen> with WidgetsBindingObserver {
       await c.setGeoJsonSource('roads-local', t['r']!);
       await c.setGeoJsonSource('areas', t['a']!);
       final box = _tiles.shownBox, signs = _signs;
+      if (box != null && _landmarks != null) await drawLandmarks(c, _landmarks!, box);
       if (box != null && signs != null) await drawNamePlates(c, signs, box);
     } catch (_) {
       _tiles.reset(); // style was reloading; try again next frame
@@ -277,6 +282,7 @@ class _DriveScreenState extends State<DriveScreen> with WidgetsBindingObserver {
     if (theme != _theme) return;
     _styleReady = true;
     _signs = null;
+    _landmarks = null;
     _tiles.reset();
     final centre = _smooth.ready ? Geo.toLonLat(_smooth.pos!) : [r.sample(0).lon, r.sample(0).lat];
     await _updateTiles(centre[0], centre[1]);
@@ -294,6 +300,13 @@ class _DriveScreenState extends State<DriveScreen> with WidgetsBindingObserver {
           target: LatLng(p0.lat, p0.lon), zoom: 16.5, tilt: 55, bearing: p1.heading)));
     }
     _cameraPlaced = true;
+    try {
+      final lm = await addLandmarkLayer(c);
+      if (theme != _theme) return;
+      _landmarks = lm;
+      final box = _tiles.shownBox;
+      if (box != null) await drawLandmarks(c, lm, box);
+    } catch (_) {}
     // road signs last: drawing the street-name plates takes a few seconds
     try {
       final signs = await addSignLayers(c, theme);
@@ -361,6 +374,9 @@ class _DriveScreenState extends State<DriveScreen> with WidgetsBindingObserver {
     }
     for (final id in signLayers) {
       await vis(id, _showSigns);
+    }
+    for (final id in landmarkLayers) {
+      await vis(id, _showLandmarks);
     }
   }
 
@@ -447,7 +463,7 @@ class _DriveScreenState extends State<DriveScreen> with WidgetsBindingObserver {
   Future<void> _openSearch() async {
     final o = _origin();
     final place = await Navigator.of(context).push<Place>(
-        MaterialPageRoute(builder: (_) => SearchScreen(search: _search, lon: o[0], lat: o[1])));
+        MaterialPageRoute(builder: (_) => SearchScreen(search: _search, saved: _saved, lon: o[0], lat: o[1])));
     if (place != null) await _planTo(place);
   }
 
@@ -589,6 +605,7 @@ class _DriveScreenState extends State<DriveScreen> with WidgetsBindingObserver {
           buildings: _showBuildings,
           signals: _showSignals,
           signs: _showSigns,
+          landmarks: _showLandmarks,
           onTheme: (t) {
             _setTheme(t);
             setSheet(() {});
@@ -609,6 +626,11 @@ class _DriveScreenState extends State<DriveScreen> with WidgetsBindingObserver {
           },
           onSigns: (on) {
             setState(() => _showSigns = on);
+            setSheet(() {});
+            _applyVisibility();
+          },
+          onLandmarks: (on) {
+            setState(() => _showLandmarks = on);
             setSheet(() {});
             _applyVisibility();
           },
@@ -976,18 +998,20 @@ class _OptionsSheet extends StatelessWidget {
     required this.buildings,
     required this.signals,
     required this.signs,
+    required this.landmarks,
     required this.onTheme,
     required this.onView,
     required this.onBuildings,
     required this.onSignals,
     required this.onSigns,
+    required this.onLandmarks,
   });
   final MapTheme theme;
   final CamView view;
-  final bool buildings, signals, signs;
+  final bool buildings, signals, signs, landmarks;
   final ValueChanged<MapTheme> onTheme;
   final ValueChanged<CamView> onView;
-  final ValueChanged<bool> onBuildings, onSignals, onSigns;
+  final ValueChanged<bool> onBuildings, onSignals, onSigns, onLandmarks;
 
   @override
   Widget build(BuildContext context) {
@@ -1041,6 +1065,14 @@ class _OptionsSheet extends StatelessWidget {
             onChanged: onSigns,
             title: const Text('Road signs and street names', style: TextStyle(color: Colors.white)),
             subtitle: const Text('Speed limits, speed cameras, crossings, street-name plates',
+                style: TextStyle(color: Colors.white54, fontSize: 12)),
+          ),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            value: landmarks,
+            onChanged: onLandmarks,
+            title: const Text('Landmarks', style: TextStyle(color: Colors.white)),
+            subtitle: const Text('Malls, hospitals, universities, stations, parks, district names',
                 style: TextStyle(color: Colors.white54, fontSize: 12)),
           ),
         ]),

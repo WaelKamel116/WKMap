@@ -124,6 +124,7 @@ const signalLayers = ['signals', 'signal-glow', 'signal-3d'];
 
 /// Layers that the "Road signs" switch shows and hides.
 const signLayers = ['camera-zone', 'road-signs', 'street-names'];
+const landmarkLayers = ['landmarks'];
 
 Future<Map<String, dynamic>> _asset(String name) async =>
     jsonDecode(await rootBundle.loadString('assets/data/$name')) as Map<String, dynamic>;
@@ -327,6 +328,52 @@ Future<SignSet> addSignLayers(MapLibreMapController c, MapTheme theme) async {
     iconImage: ['concat', 'name-', ['to-string', ['get', 'ni']]], iconSize: size, iconAnchor: 'bottom', iconPadding: 4,
   ), minzoom: 15.5, belowLayerId: 'me-acc', filter: ['==', ['get', 'k'], 'name']);
   return SignSet(feats, signs['names'] as List);
+}
+
+/// Well-known places (malls, hospitals, universities, stations, parks, district
+/// names ...) as an icon with the name. Like the street-name plates, the
+/// pictures are drawn only for the landmarks around the car ([drawLandmarks]).
+class LandmarkSet {
+  LandmarkSet(this.feats);
+  final List<dynamic> feats;
+  final Set<int> drawn = {};
+}
+
+Future<LandmarkSet> addLandmarkLayer(MapLibreMapController c) async {
+  final lm = await _asset('landmarks.json');
+  await c.addGeoJsonSource('landmarks', lm);
+  await c.addSymbolLayer('landmarks', 'landmarks', const SymbolLayerProperties(
+    iconImage: ['concat', 'lm-', ['to-string', ['get', 'i']]],
+    // the round icon sits on the place; the name hangs under it
+    iconAnchor: 'top',
+    iconOffset: [0, -SignIcons.landmarkIconY],
+    iconSize: ['interpolate', ['linear'], ['zoom'], 12, 0.42, 15, 0.55, 18, 0.7],
+    iconPadding: 2,
+    symbolSortKey: ['get', 'r'], // districts and big places win when labels collide
+  ), belowLayerId: 'me-acc', filter: [
+    'any',
+    ['==', ['get', 'r'], 1],
+    ['all', ['==', ['get', 'r'], 2], ['>=', ['zoom'], 14.0]],
+    ['all', ['==', ['get', 'r'], 3], ['>=', ['zoom'], 15.5]],
+  ], minzoom: 12);
+  return LandmarkSet(lm['features'] as List);
+}
+
+/// Draws the landmark pictures inside [box] (west, south, east, north); big
+/// places (r 1) a little further out so they show from further off.
+Future<void> drawLandmarks(MapLibreMapController c, LandmarkSet s, List<double> box) async {
+  const pad = 0.02;
+  for (final f in s.feats) {
+    final p = f['properties'] as Map;
+    final i = (p['i'] as num).toInt();
+    if (s.drawn.contains(i)) continue;
+    final xy = f['geometry']['coordinates'] as List;
+    final lon = (xy[0] as num).toDouble(), lat = (xy[1] as num).toDouble();
+    final far = (p['r'] as num) == 1 ? pad : 0.0;
+    if (lon < box[0] - far || lat < box[1] - far || lon > box[2] + far || lat > box[3] + far) continue;
+    s.drawn.add(i);
+    await c.addImage('lm-$i', await SignIcons.landmark(i, p['c'] as String, p['en'] as String, p['ar'] as String));
+  }
 }
 
 /// Draws the street-name plates for streets inside [box] (west, south, east, north).
