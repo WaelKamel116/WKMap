@@ -13,6 +13,8 @@ workflows:
     integrations:
       app_store_connect: CairoNav ASC key
     environment:
+      groups:
+        - caironav
       flutter: stable
       xcode: latest
       cocoapods: default
