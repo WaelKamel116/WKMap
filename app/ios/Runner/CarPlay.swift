@@ -293,7 +293,11 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
                                 didConnect interfaceController: CPInterfaceController, to window: CPWindow) {
     self.window = window
     let bridge = CarPlayBridge.shared
-    window.rootViewController = FlutterViewController(engine: bridge.carEngineForWindow(), nibName: nil, bundle: nil)
+    CarFlutterViewController.patchFlutterViewScreen()
+    let vc = CarFlutterViewController(engine: bridge.carEngineForWindow(), nibName: nil, bundle: nil)
+    window.rootViewController = vc
+    vc.view.frame = window.bounds
+    vc.view.setNeedsLayout()
     bridge.connect(interfaceController)
   }
 
@@ -302,5 +306,47 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
     CarPlayBridge.shared.disconnect()
     window.rootViewController = nil
     self.window = nil
+  }
+}
+
+/// Flutter view controller for the CarPlay window.
+///
+/// Flutter finds its screen through `view.window.windowScene`, but the CarPlay
+/// window belongs to a CPTemplateApplicationScene, which is not a window scene,
+/// so Flutter sees no screen: pixel ratio 0, a 0 x 0 surface, and a blank car
+/// screen. These overrides give Flutter the car screen instead (the selectors
+/// are Flutter's own, so they replace its versions at run time).
+final class CarFlutterViewController: FlutterViewController {
+  /// Screen used for the pixel ratio and the surface size.
+  @objc(flutterScreenIfViewLoaded)
+  func carPlayScreen() -> UIScreen? {
+    viewIfLoaded?.window?.screen
+  }
+
+  /// Only the CarPlay scene going to the background may pause the car map, not
+  /// the phone's scene (otherwise locking the phone would freeze the car screen).
+  @objc(shouldHandleSceneNotification:)
+  func carPlayHandles(_ notification: NSNotification) -> Bool {
+    notification.object is CPTemplateApplicationScene
+  }
+
+  override func viewDidLayoutSubviews() {
+    super.viewDidLayoutSubviews()
+    // the drawing layer took its scale from the missing scene too
+    if let scale = view.window?.screen.scale, view.layer.contentsScale != scale {
+      view.layer.contentsScale = scale
+      view.layer.rasterizationScale = scale
+    }
+  }
+
+  /// FlutterView also asks `window.windowScene.screen` for the layer's scale
+  /// and colour range; fall back to the window's own screen when there is no
+  /// window scene. Phone windows have one, so the phone app is unchanged.
+  static func patchFlutterViewScreen() {
+    // setting it again on a later connection is harmless
+    guard let cls = NSClassFromString("FlutterView"),
+          let m = class_getInstanceMethod(cls, NSSelectorFromString("screen")) else { return }
+    let block: @convention(block) (UIView) -> UIScreen? = { v in v.window?.windowScene?.screen ?? v.window?.screen }
+    method_setImplementation(m, imp_implementationWithBlock(block))
   }
 }
