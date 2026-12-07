@@ -120,8 +120,8 @@ const _ar = <String, String>{
   'Location permission was refused. Allow it in the phone settings.': 'تم رفض إذن الموقع. اسمح به من إعدادات الهاتف.',
   'Finding your location…': 'جاري تحديد موقعك…',
   'Could not get a GPS fix. Try again near a window or outside.': 'تعذر تحديد الموقع. حاول قرب نافذة أو في الخارج.',
-  'You are outside the mapped area (Nasr City to New Cairo), so the 3D map around you is empty.':
-      'أنت خارج المنطقة المغطاة (من مدينة نصر إلى القاهرة الجديدة)، لذلك الخريطة ثلاثية الأبعاد حولك فارغة.',
+  'You are outside the mapped area (Greater Cairo), so the 3D map around you is empty.':
+      'أنت خارج المنطقة المغطاة (القاهرة الكبرى)، لذلك الخريطة ثلاثية الأبعاد حولك فارغة.',
   // options sheet
   'MAP LOOK': 'شكل الخريطة',
   'CAMERA': 'الكاميرا',
@@ -169,7 +169,8 @@ const _ar = <String, String>{
   'Road capture': 'تصوير الطريق',
   'Stop capture': 'إيقاف التصوير',
   'SENSORS AND DETECTOR': 'المستشعرات والكاشف',
-  'Road capture on. Mount the phone facing the road, camera clear of the wipers.': 'تصوير الطريق يعمل. ثبّت الهاتف مواجهاً للطريق بعيداً عن المسّاحات.',
+  'Road capture on. Mount the phone facing the road, camera clear of the wipers.':
+      'تصوير الطريق يعمل. ثبّت الهاتف مواجهاً للطريق بعيداً عن المسّاحات.',
   'Could not start the camera.': 'تعذر تشغيل الكاميرا.',
   // search
   'Place, street, category or عربي': 'مكان، شارع، فئة أو English',

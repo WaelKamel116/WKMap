@@ -1,9 +1,8 @@
-import 'dart:convert';
 import 'dart:math' as math;
 
-import 'package:flutter/services.dart' show rootBundle;
 
 import '../geo/geo.dart';
+import '../map/data_assets.dart';
 
 /// A speed camera beside the road, facing one direction of travel.
 class SpeedCamera {
@@ -39,7 +38,7 @@ class CameraAlerts {
   final _announced = <int>{};
 
   static Future<CameraAlerts> load() async {
-    final j = jsonDecode(await rootBundle.loadString('assets/data/signs.json')) as Map<String, dynamic>;
+    final j = await loadDataJson('signs.json');
     final out = <SpeedCamera>[];
     for (final f in (j['signs']['features'] as List)) {
       final p = f['properties'] as Map;

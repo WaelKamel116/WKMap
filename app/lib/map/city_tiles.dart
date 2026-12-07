@@ -1,10 +1,8 @@
-import 'dart:convert';
-
-import 'package:flutter/services.dart' show rootBundle;
+import 'data_assets.dart';
 
 /// Buildings, small streets and parks come in 0.01 degree tiles (about
-/// 1 km, built by tools/build_area.py). The whole of Nasr City, Heliopolis
-/// and New Cairo is far too much to hand to the map at once, so only the
+/// 1 km, built by tools/build_area.py). Greater Cairo (Giza and 6th of October
+/// to New Cairo and the New Capital) is far too much to hand to the map at once, so only the
 /// 3 x 3 tiles around the car (or the middle of the screen) are shown, and
 /// they are swapped as the car moves on.
 class CityTiles {
@@ -15,12 +13,23 @@ class CityTiles {
   String _shownKey = '';
 
   Future<void> init() async {
-    final j = jsonDecode(await rootBundle.loadString('assets/data/tiles/index.json')) as Map<String, dynamic>;
+    final j = await loadDataJson('tiles/index.json');
     _size = (j['size'] as num).toDouble();
     _available = (j['tiles'] as Map<String, dynamic>).keys.toSet();
   }
 
   bool get ready => _available.isNotEmpty;
+
+  /// The map has buildings or streets within about 2 km of (lon, lat).
+  bool covers(double lon, double lat) {
+    final ix = (lon / _size).floor(), iy = (lat / _size).floor();
+    for (var dx = -2; dx <= 2; dx++) {
+      for (var dy = -2; dy <= 2; dy++) {
+        if (_available.contains('${ix + dx}_${iy + dy}')) return true;
+      }
+    }
+    return false;
+  }
 
   List<String> _around(double lon, double lat) {
     final ix = (lon / _size).floor(), iy = (lat / _size).floor();
@@ -57,7 +66,7 @@ class CityTiles {
       _cache[k] = hit;
       return hit;
     }
-    final t = jsonDecode(await rootBundle.loadString('assets/data/tiles/$k.json')) as Map<String, dynamic>;
+    final t = await loadDataJson('tiles/$k.json');
     // colour variant for the game looks, fixed per building so it never changes as tiles swap
     for (final f in t['b'] as List) {
       final c = (f['geometry']['coordinates'] as List)[0][0] as List;

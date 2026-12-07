@@ -1,12 +1,13 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 import 'dart:math' as math;
 
-import 'package:flutter/services.dart' show rootBundle;
 import 'package:path_provider/path_provider.dart';
 
 import '../l10n/lang.dart';
 import 'routing.dart' show tomtomKey;
+import '../map/data_assets.dart';
 
 /// Google Places key (optional): build with --dart-define=GOOGLE_PLACES_KEY=...
 /// With it, online results come from Google, the same data as Google Maps.
@@ -82,17 +83,25 @@ const _synonyms = <List<String>>[
 ];
 
 class _Entry {
-  _Entry(this.name, this.alt, this.kind, this.lon, this.lat, this.addr, this.weight)
-      : tokens = {
-          for (final n in [name, ...alt]) ...PlaceSearch.tokens(n),
-          // two words written as one ("citystars", "nasrcity")
-          for (final n in [name, ...alt]) ...PlaceSearch._pairs(n),
-        }.toList(),
-        keys = [for (final n in [name, ...alt]) PlaceSearch.norm(n)],
-        nameTokens = [
-          for (final n in [name, ...alt])
-            [for (final t in PlaceSearch.tokens(n)) if (!PlaceSearch._generic.contains(t) && !t.startsWith('~')) t],
-        ];
+  _Entry._(this.name, this.alt, this.kind, this.lon, this.lat, this.addr, this.weight, this.tokens, this.keys, this.nameTokens);
+
+  factory _Entry(String name, List<String> alt, String kind, double lon, double lat, String addr, int weight) {
+    final keys = [for (final n in [name, ...alt]) PlaceSearch.norm(n)];
+    final perName = [for (final k in keys) PlaceSearch._tokensOfNorm(k)];
+    return _Entry._(
+      name, alt, kind, lon, lat, addr, weight,
+      {
+        for (final t in perName) ...t,
+        // two words written as one ("citystars", "nasrcity")
+        for (final k in keys) ...PlaceSearch._pairsOfNorm(k),
+      }.toList(),
+      keys,
+      [
+        for (final t in perName) [for (final w in t) if (!PlaceSearch._generic.contains(w) && !w.startsWith('~')) w],
+      ],
+    );
+  }
+
   final String name;
   final List<String> alt;
   final String kind, addr;
@@ -120,42 +129,57 @@ class _Entry {
 ///    when built with TOMTOM_KEY, else Photon (OpenStreetMap); Nominatim
 ///    (OpenStreetMap) as well when the driver presses search.
 class PlaceSearch {
-  List<_Entry>? _index;
+  _Index? _idx;
+  Future<_Index>? _loading;
+
+  List<_Entry> get _index => _idx!.entries;
+
+  /// Start reading the offline index now (it takes a few seconds for all of
+  /// Greater Cairo), so the first search does not wait for it.
+  Future<void> warmUp() => _load();
 
   Future<void> _load() async {
-    if (_index != null) return;
-    final j = jsonDecode(await rootBundle.loadString('assets/data/places.json')) as Map<String, dynamic>;
-    _index = [
-      for (final r in (j['places'] as List).cast<List<dynamic>>())
-        if (r.length >= 7)
-          _Entry(r[0] as String, (r[1] as String).isEmpty ? const [] : (r[1] as String).split('|'), r[2] as String,
-              (r[3] as num).toDouble(), (r[4] as num).toDouble(), r[5] as String, (r[6] as num).toInt())
-        else // older index: name, kind, lon, lat
-          _Entry(r[0] as String, const [], r[1] as String, (r[2] as num).toDouble(), (r[3] as num).toDouble(), '', 2),
-    ];
+    if (_idx != null) return;
+    _idx = await (_loading ??= _readIndex());
   }
 
+  static Future<_Index> _readIndex() async {
+    final j = await loadDataJson('places.json');
+    final rows = (j['places'] as List).cast<List<dynamic>>();
+    // about 200,000 names for Greater Cairo: build the index off the UI thread
+    return rows.length < 5000 ? _Index.build(rows) : _buildApart(rows);
+  }
+
+  // static, so the closure sent to the other isolate holds only the rows
+  static Future<_Index> _buildApart(List<List<dynamic>> rows) => Isolate.run(() => _Index.build(rows));
+
   static final _diacritics = RegExp('[ً-ْـ]');
+  static final _alef = RegExp('[أإآ]');
+  static final _eAccent = RegExp('[éè]');
+  static final _punct = RegExp(r'[^\p{L}\p{N} ]', unicode: true);
+  static final _spaces = RegExp(r'\s+');
 
   /// Lower case, Arabic letter variants unified, punctuation removed.
   static String norm(String s) => s
       .toLowerCase()
       .replaceAll(_diacritics, '')
-      .replaceAll(RegExp('[أإآ]'), 'ا')
+      .replaceAll(_alef, 'ا')
       .replaceAll('ة', 'ه')
       .replaceAll('ى', 'ي')
-      .replaceAll(RegExp('[éè]'), 'e')
-      .replaceAll(RegExp(r'[^\p{L}\p{N} ]', unicode: true), ' ')
-      .replaceAll(RegExp(r'\s+'), ' ')
+      .replaceAll(_eAccent, 'e')
+      .replaceAll(_punct, ' ')
+      .replaceAll(_spaces, ' ')
       .trim();
 
   static const _stop = {'al', 'el', 'the', 'of', 'and', 'de', 'و'};
   static const _generic = {'street', 'st', 'road', 'rd', 'شارع', 'ش', 'طريق', 'axis', 'محور'};
 
   /// Words of a name, without "al"/"el"/"the"; Arabic words also without the "ال" prefix.
-  static List<String> tokens(String s) {
+  static List<String> tokens(String s) => _tokensOfNorm(norm(s));
+
+  static List<String> _tokensOfNorm(String n) {
     final out = <String>[];
-    for (var w in norm(s).split(' ')) {
+    for (var w in n.split(' ')) {
       if (w.isEmpty) continue;
       if (w.startsWith('al-') || w.startsWith('el-')) w = w.substring(3);
       if (_stop.contains(w)) continue;
@@ -167,14 +191,16 @@ class PlaceSearch {
     return out;
   }
 
-  static Iterable<String> _pairs(String n) sync* {
-    final t = [for (final w in norm(n).split(' ')) if (w.isNotEmpty && !_stop.contains(w)) w];
+  static Iterable<String> _pairsOfNorm(String n) sync* {
+    final t = [for (final w in n.split(' ')) if (w.isNotEmpty && !_stop.contains(w)) w];
     for (var i = 0; i + 1 < t.length; i++) {
       yield t[i] + t[i + 1];
     }
   }
 
   static final _latin = RegExp(r'^[a-z]+$');
+  static final _doubled = RegExp(r'(.)\1+');
+  static final _vowels = RegExp('[aeiouy]');
 
   /// Sound-alike key for Latin spellings of Arabic names, which vary a lot:
   /// Akkad / Aqad, Ebeid / Abaid, Hegaz / Higaz all become the same key
@@ -183,9 +209,9 @@ class PlaceSearch {
   static String? fold(String w) {
     if (w.length < 5 || !_latin.hasMatch(w)) return null;
     var s = w.replaceAll('q', 'k').replaceAll('ph', 'f');
-    s = s.replaceAllMapped(RegExp(r'(.)\1+'), (m) => m[1]!);
+    s = s.replaceAllMapped(_doubled, (m) => m[1]!);
     final first = 'aeiouy'.contains(s[0]) ? 'a' : s[0];
-    final rest = s.substring(1).replaceAll(RegExp('[aeiouy]'), '');
+    final rest = s.substring(1).replaceAll(_vowels, '');
     return rest.length < 2 ? null : '~$first$rest';
   }
 
@@ -280,19 +306,41 @@ class PlaceSearch {
       }
     }
     final qn = norm(query);
+    final idx = _idx!;
+    // per query word: best word score of every place that has a matching word
+    // (only words starting with the same letter can match, so few are compared)
+    final per = <Map<int, int>>[];
+    for (var i = 0; i < qs.length; i++) {
+      final typing = typingLast && i == qs.length - 1;
+      final m = <int, int>{};
+      for (final a in qs[i]) {
+        if (a.isEmpty) continue;
+        for (final w in idx.byFirst[a.codeUnitAt(0)] ?? const <String>[]) {
+          final sc = _wordScore({a}, [w], typing);
+          if (sc == 0) continue;
+          for (final e in idx.postings[w]!) {
+            if ((m[e] ?? 0) < sc) m[e] = sc;
+          }
+        }
+      }
+      if (m.isEmpty) return const [];
+      per.add(m);
+    }
+    per.sort((a, b) => a.length.compareTo(b.length));
     final scored = <(double, _Entry)>[];
-    for (final e in _index!) {
-      var sum = 0;
+    for (final hit in per.first.entries) {
+      var sum = hit.value;
       var ok = true;
-      for (var i = 0; i < qs.length; i++) {
-        final s = _wordScore(qs[i], e.tokens, typingLast && i == qs.length - 1);
-        if (s == 0) {
+      for (var i = 1; i < per.length; i++) {
+        final s = per[i][hit.key];
+        if (s == null) {
           ok = false;
           break;
         }
         sum += s;
       }
       if (!ok) continue;
+      final e = idx.entries[hit.key];
       var score = sum / qs.length * 3; // 3 .. 9
       if (e.keys.any((k) => k == qn)) {
         score += 5;
@@ -331,7 +379,7 @@ class PlaceSearch {
   /// Nearest places of a category.
   Future<List<Place>> nearest(Category c, {required double lon, required double lat, int limit = 20}) async {
     await _load();
-    final hits = [for (final e in _index!) if (c.kinds.contains(e.kind)) e];
+    final hits = [for (final e in _index) if (c.kinds.contains(e.kind)) e];
     hits.sort((a, b) => (_km(a.lon, a.lat, lon, lat) - a.weight * 0.05).compareTo(_km(b.lon, b.lat, lon, lat) - b.weight * 0.05));
     return [for (final e in hits.take(limit)) _place(e)];
   }
@@ -503,5 +551,38 @@ class PlaceSearch {
       final list = [p, ...(await recent()).where((q) => !(q.name == p.name && q.metresFrom(p.lon, p.lat) < 100))].take(12).toList();
       await (await _recentFile()).writeAsString(jsonEncode([for (final q in list) q.toJson()]));
     } catch (_) {}
+  }
+}
+
+/// Search index: the places, each word -> the places that have it, and the
+/// words grouped by first letter (a query word only matches words that start
+/// with the same letter: same word, word start or small typo).
+class _Index {
+  _Index(this.entries, this.postings, this.byFirst);
+
+  final List<_Entry> entries;
+  final Map<String, List<int>> postings;
+  final Map<int, List<String>> byFirst;
+
+  static _Index build(List<List<dynamic>> rows) {
+    final entries = [
+      for (final r in rows)
+        if (r.length >= 7)
+          _Entry(r[0] as String, (r[1] as String).isEmpty ? const [] : (r[1] as String).split('|'), r[2] as String,
+              (r[3] as num).toDouble(), (r[4] as num).toDouble(), r[5] as String, (r[6] as num).toInt())
+        else // older index: name, kind, lon, lat
+          _Entry(r[0] as String, const [], r[1] as String, (r[2] as num).toDouble(), (r[3] as num).toDouble(), '', 2),
+    ];
+    final postings = <String, List<int>>{};
+    for (var i = 0; i < entries.length; i++) {
+      for (final t in entries[i].tokens) {
+        if (t.isNotEmpty) (postings[t] ??= <int>[]).add(i);
+      }
+    }
+    final byFirst = <int, List<String>>{};
+    for (final w in postings.keys) {
+      (byFirst[w.codeUnitAt(0)] ??= <String>[]).add(w);
+    }
+    return _Index(entries, postings, byFirst);
   }
 }

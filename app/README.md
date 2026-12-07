@@ -3,7 +3,7 @@
 Proves the core idea on a real phone: **is the car up on the flyover or on the road underneath?**
 
 ## What it does
-- 3D night map of Nasr City (same data as the web demo in `../demo`).
+- 3D night map of Greater Cairo (same data as the web demo in `../demo`).
 - **Flyover level card** at the top: Ground level / On flyover ramp / Upper level, with confidence and the reason.
 - Two modes:
   - **Simulated**: drives the El Nasr Road demo route with fake GPS (about 4 m error) and fake barometer noise. Works anywhere, including at a desk.
@@ -123,24 +123,37 @@ Bundle id: `com.smarttechsys.caironav`. Trips are saved in the app's Documents f
 3. Codemagic: sign up, add the repo, Team settings > Integrations > App Store Connect: add the key with the name `CairoNav ASC key`.
 4. Start the `ios-testflight` workflow. About 20 minutes later the build appears in TestFlight on your iPhone.
 
-## Map data: Nasr City, Heliopolis and New Cairo (current)
-`assets/data/` covers the box 29.98-30.135 N, 31.29-31.52 E: Heliopolis, Nasr City, the airport road, the Ring Road and New Cairo (Fifth Settlement, Rehab edge). Built by merging several open sources with `../tools/build_area.py --whole`:
+## Map data: Greater Cairo (current)
+`assets/data/` covers the box 29.80-30.25 N, 30.85-31.80 E: Cairo and Giza, 6th of October and Sheikh Zayed, Helwan and Maadi, Heliopolis, Nasr City, New Cairo, Shorouk, Madinaty, Obour and the New Administrative Capital. Built by merging several open sources with `../tools/build_area.py --whole`:
 - **OpenStreetMap:** roads, flyovers (with layer for stacked bridges), traffic lights, speed limits, speed cameras, crossings, parks.
 - **Overture Maps:** buildings already merged from OpenStreetMap, Microsoft and **Google Open Buildings**, plus about 46,500 places (shops, clinics, banks, with addresses) used for search and to mark commercial buildings.
 - **Microsoft footprints (raw):** gap-filler where no other source has a building.
-- **Result:** 174,573 buildings and 40,708 street pieces.
-- **Checks in the build:** duplicates across sources, buildings sitting on roads or flyovers, tiny or low-confidence shapes, and coverage against raw Microsoft footprints (97 %). The report is saved in `assets/data/sources.json`.
+- **Result:** 1,450,096 buildings, 257,460 street pieces, 2,115 flyover and bridge pieces, 427 speed cameras, 7,250 landmarks and 197,377 searchable places and roads. About 63 MB in the app, compressed.
+- **Checks in the build:** duplicates across sources, buildings sitting on roads or flyovers, tiny or low-confidence shapes, and coverage against raw Microsoft footprints (96 %). The report is saved in `assets/data/sources.json`.
 - **Heights are estimated** (no source has real heights for Cairo):
   - Nasr City blocks: 6 to 12 floors.
   - Heliopolis: 4 to 8 floors.
-  - New Cairo villas: 2 to 3 floors.
+  - New desert cities (New Cairo, Shorouk, Madinaty, 6th of October, Sheikh Zayed): villas 2 to 3 floors.
+  - Older Cairo and Giza: as Nasr City.
   - Malls, hospitals and offices: by type.
 - **Tiles:**
-  - Buildings, small streets and parks are split into 417 tiles of 0.01 degree (about 1 km) in `assets/data/tiles/`. The app shows the 3 x 3 tiles around the car, or around the middle of the screen when you move the map, and swaps them as you drive.
+  - Buildings, small streets and parks are split into 3,903 gzip-compressed tiles of 0.01 degree (about 1 km) in `assets/data/tiles/`. The app shows the 3 x 3 tiles around the car, or around the middle of the screen when you move the map, and swaps them as you drive.
   - Main roads, flyovers, signs and the search index are single files for the whole area.
   - Street-name plates are drawn only for streets in the loaded tiles.
 
-Rebuild (from the repo root):
+Rebuild Greater Cairo (from the repo root). The public Overpass servers refuse a box this big,
+so OpenStreetMap comes from the Geofabrik Egypt extract (pip install osmium duckdb):
+```
+curl -L -o raw/osm/egypt-latest.osm.pbf https://download.geofabrik.de/africa/egypt-latest.osm.pbf
+python tools/osm_extract.py raw/osm/egypt-latest.osm.pbf raw/cairo 29.80 30.85 30.25 31.80   # roads, areas, signs, pois
+python tools/fetch_overture.py raw/cairo 29.80 30.85 30.25 31.80
+python tools/fetch_overture_extra.py raw/cairo 29.80 30.85 30.25 31.80
+python tools/ms_box.py raw/ms/cairo.csv.gz raw/cairo/ms_box.json 29.80 30.85 30.25 31.80
+python tools/build_area.py cairo --extra-route raw/route3.json --whole
+```
+Tiles and the large files are written gzip-compressed (`.json.gz`); the app unpacks them as it loads.
+
+Older, smaller box (Nasr City, Heliopolis, New Cairo):
 ```
 python tools/fetch_area.py raw/greater 29.98 31.29 30.135 31.52 --only roads.json   # OSM (Overpass); also areas.json, signs.json
 python tools/fetch_area.py raw/greater 29.98 31.29 30.135 31.52 --only pois.json    # OSM named places (English + Arabic names)

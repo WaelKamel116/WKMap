@@ -1,13 +1,12 @@
-import 'dart:convert';
 import 'dart:math' as math;
 
-import 'package:flutter/services.dart' show rootBundle;
 import 'package:maplibre_gl/maplibre_gl.dart';
 
 import '../geo/geo.dart';
 import '../nav/route_data.dart';
 import '../nav/routing.dart';
 import 'sign_icons.dart';
+import 'data_assets.dart';
 
 /// Map looks the driver can switch between.
 enum MapTheme {
@@ -126,8 +125,7 @@ const signalLayers = ['signals', 'signal-glow', 'signal-3d'];
 const signLayers = ['camera-zone', 'road-signs', 'street-names'];
 const landmarkLayers = ['landmarks'];
 
-Future<Map<String, dynamic>> _asset(String name) async =>
-    jsonDecode(await rootBundle.loadString('assets/data/$name')) as Map<String, dynamic>;
+Future<Map<String, dynamic>> _asset(String name) => loadDataJson(name);
 
 List<List<double>> _quad(List<double> a, List<double> b, double half) {
   final p = Geo.toXY(a[0], a[1]), q = Geo.toXY(b[0], b[1]);

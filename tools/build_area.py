@@ -24,11 +24,11 @@ Merge rules (each step is counted in the report at the end):
 
 Output: main roads, flyovers, signs, places and the route as single files; buildings, small
 streets and parks split into 0.01 degree tiles (about 1 km) in tiles/, which the app loads around
-the car as it drives.
+the car as it drives. Tiles and the large files are gzip-compressed (.json.gz).
 
 Usage: python tools/build_area.py cfc [--extra-route raw/route3.json] [--out app/assets/data] [--whole]
 """
-import argparse, glob, hashlib, heapq, json, math, os, re
+import argparse, glob, gzip, hashlib, heapq, json, math, os, re
 from collections import Counter, defaultdict
 
 ap = argparse.ArgumentParser()
@@ -62,10 +62,25 @@ def bearing(a, b):
 def r6(c): return [round(c[0], 6), round(c[1], 6)]
 def load(path):
     with open(path, encoding="utf-8") as f: return json.load(f)
+# written gzip-compressed (name.json.gz, read by app/lib/map/data_assets.dart): about 7x smaller
+GZ = {"ground.json", "bridges.json", "match.json", "signs.json", "places.json", "landmarks.json"}
+
+
+def write_json(p, obj, gz):
+    text = json.dumps(obj, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    for old in (p, p + ".gz"):
+        if os.path.exists(old): os.remove(old)
+    if gz:
+        p += ".gz"
+        with open(p, "wb") as f: f.write(gzip.compress(text, 9, mtime=0))
+    else:
+        with open(p, "wb") as f: f.write(text)
+    return os.path.getsize(p)
+
+
 def dump(name, obj):
-    p = os.path.join(OUT, name)
-    with open(p, "w", encoding="utf-8") as f: json.dump(obj, f, ensure_ascii=False, separators=(",", ":"))
-    print(f"  {name:16s} {os.path.getsize(p) // 1024:6d} KB")
+    size = write_json(os.path.join(OUT, name), obj, name in GZ)
+    print(f"  {name + ('.gz' if name in GZ else ''):19s} {size // 1024:6d} KB")
 def fc(features): return {"type": "FeatureCollection", "features": features}
 
 
@@ -443,10 +458,20 @@ def on_road(ring):
 
 
 SRC = {"OpenStreetMap": ("o", 0), "Microsoft ML Buildings": ("m", 1), "Google Open Buildings": ("g", 2)}
-ob = load(os.path.join(RAW, "overture_buildings.json"))
-report["buildings: Overture in box"] = len(ob)
+def overture_buildings(path):
+    # streamed one building at a time: the Greater Cairo file is ~700 MB, far too big to load whole
+    try:
+        import ijson
+    except ImportError:
+        yield from load(path)
+        return
+    with open(path, "rb") as f:
+        yield from ijson.items(f, "item", use_float=True)
+
+
 cands = []
-for b in ob:
+for b in overture_buildings(os.path.join(RAW, "overture_buildings.json")):
+    report["buildings: Overture in box"] += 1
     g = b["g"]
     polys = [g["coordinates"]] if g["type"] == "Polygon" else g["coordinates"] if g["type"] == "MultiPolygon" else []
     src, prio = SRC.get(b["src"], ("x", 3))
@@ -467,12 +492,16 @@ for b in ob:
             continue
         if b.get("is_underground"):
             continue
-        cands.append({"ring": ring, "c": c, "a": a, "src": src, "prio": prio, "b": b})
+        # keep only what the height estimate reads, not the whole source record
+        cands.append({"ring": ring, "c": c, "a": a, "src": src, "prio": prio,
+                      "b": {"height": b.get("height"), "num_floors": b.get("num_floors")}})
 
 # raw Microsoft footprints as gap-filler (Overture's copy can be older or missing some)
 msb = os.path.join(RAW, "ms_box.json")
 if os.path.exists(msb):
-    for ring in load(msb):
+    rings = load(msb)
+    while rings:
+        ring = rings.pop()
         ring = [r6(c) for c in ring]
         if len(ring) < 4 or ring[0] != ring[-1]:
             continue
@@ -539,8 +568,10 @@ def heliopolis(c):
 
 
 def new_cairo(c):
-    # east of the Ring Road / south-east of Nasr City: villas and compounds, low-rise
-    return c[0] > 31.395 or (c[1] < 30.045 and c[0] > 31.36)
+    # new desert cities, villas and compounds, low-rise: east of the Ring Road / south-east of
+    # Nasr City (New Cairo, Shorouk, Madinaty, Obour, New Capital) and west of the Nile valley
+    # beyond the Ring Road (6th of October, Sheikh Zayed)
+    return c[0] > 31.395 or (c[1] < 30.045 and c[0] > 31.36 and c[1] > 29.95) or c[0] < 31.10
 
 
 def est_height(x, inside):
@@ -971,9 +1002,7 @@ for old in os.listdir(tdir):
     os.remove(os.path.join(tdir, old))
 tile_bytes = 0
 for k, t in tiles.items():
-    with open(os.path.join(tdir, f"{k}.json"), "w", encoding="utf-8") as fh:
-        json.dump(t, fh, ensure_ascii=False, separators=(",", ":"))
-    tile_bytes += os.path.getsize(os.path.join(tdir, f"{k}.json"))
+    tile_bytes += write_json(os.path.join(tdir, f"{k}.json"), t, True)
 with open(os.path.join(tdir, "index.json"), "w") as fh:
     json.dump({"size": TS, "tiles": {k: len(t["b"]) for k, t in tiles.items()}}, fh)
 report["tiles"] = len(tiles)

@@ -132,7 +132,7 @@ void main() {
     late RouteData nasr, cfc;
     RouteData load(String p) => RouteData.fromJson(jsonDecode(File(p).readAsStringSync()) as Map<String, dynamic>);
     setUpAll(() {
-      match = MatchData.fromJson(jsonDecode(File('assets/data/match.json').readAsStringSync()) as Map<String, dynamic>);
+      match = MatchData.fromJson(jsonDecode(utf8.decode(gzip.decode(File('assets/data/match.json.gz').readAsBytesSync()))) as Map<String, dynamic>);
       nasr = load('test/fixtures/nasr_route.json');
       cfc = load('assets/data/route.json');
     });

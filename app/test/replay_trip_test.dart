@@ -15,7 +15,7 @@ const _path = String.fromEnvironment('TRIP_CSV');
 
 void main() {
   test('replay $_path', () {
-    final match = MatchData.fromJson(jsonDecode(File('assets/data/match.json').readAsStringSync()) as Map<String, dynamic>);
+    final match = MatchData.fromJson(jsonDecode(utf8.decode(gzip.decode(File('assets/data/match.json.gz').readAsBytesSync()))) as Map<String, dynamic>);
     final d = LevelDetector(match);
     final mm = MapMatcher(match);
     String? lastHmm, lastNear;

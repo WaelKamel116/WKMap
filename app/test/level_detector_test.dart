@@ -104,7 +104,7 @@ void main() {
     RouteData loadRoute(String path) =>
         RouteData.fromJson(jsonDecode(File(path).readAsStringSync()) as Map<String, dynamic>);
     setUpAll(() {
-      match = MatchData.fromJson(jsonDecode(File('assets/data/match.json').readAsStringSync()) as Map<String, dynamic>);
+      match = MatchData.fromJson(jsonDecode(utf8.decode(gzip.decode(File('assets/data/match.json.gz').readAsBytesSync()))) as Map<String, dynamic>);
       nasr = loadRoute('test/fixtures/nasr_route.json'); // El Nasr Road over Ganzoury + Mamdouh Marei flyovers
       cfc = loadRoute('assets/data/route.json'); // City Stars -> Cairo Festival City
     });

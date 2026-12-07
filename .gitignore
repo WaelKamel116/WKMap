@@ -21,5 +21,11 @@ build_tmp/
 # greater-area downloads (re-downloadable, large); keep only the planned route
 raw/greater/*
 !raw/greater/route_osrm.json
+# Greater Cairo downloads and the OSM country extract (re-downloadable, large); keep only the route
+raw/osm/
+raw/cairo/*
+!raw/cairo/route_osrm.json
+# app screenshots for Apple forms (may show drives)
+raw/Screens/
 # lane readings from capture videos: they hold the drive track (private)
 raw/lanes/

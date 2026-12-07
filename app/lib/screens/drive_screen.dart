@@ -27,6 +27,7 @@ import '../nav/search.dart';
 import '../sensors/drive_source.dart';
 import '../sensors/trip_logger.dart';
 import 'search_screen.dart';
+import '../map/data_assets.dart';
 
 /// How the camera follows the car: zoom, tilt, and how far ahead of the car
 /// the camera looks (metres; the car sits lower on screen the further ahead).
@@ -213,8 +214,9 @@ class _DriveScreenState extends State<DriveScreen> with WidgetsBindingObserver {
 
   Future<void> _load() async {
     final route = RouteData.fromJson(jsonDecode(await rootBundle.loadString('assets/data/route.json')) as Map<String, dynamic>);
-    final match = MatchData.fromJson(jsonDecode(await rootBundle.loadString('assets/data/match.json')) as Map<String, dynamic>);
+    final match = MatchData.fromJson(await loadDataJson('match.json'));
     await _tiles.init();
+    _search.warmUp().ignore();
     try {
       _cams = await CameraAlerts.load();
     } catch (_) {}
@@ -514,20 +516,11 @@ class _DriveScreenState extends State<DriveScreen> with WidgetsBindingObserver {
       setState(() => _message = tr('Could not get a GPS fix. Try again near a window or outside.'));
       return;
     }
-    final r = _demoRoute!;
-    var w = 180.0, e = -180.0, s = 90.0, n = -90.0;
-    for (final c in r.coords) {
-      w = math.min(w, c[0]);
-      e = math.max(e, c[0]);
-      s = math.min(s, c[1]);
-      n = math.max(n, c[1]);
-    }
-    const pad = 0.03; // about 3 km: main roads are mapped well beyond the route
-    final inside = p.longitude > w - pad && p.longitude < e + pad && p.latitude > s - pad && p.latitude < n + pad;
+    final inside = !_tiles.ready || _tiles.covers(p.longitude, p.latitude);
     setState(() {
       _me = p;
       _follow = false; // keep the simulated car from pulling the map back
-      _message = inside ? null : tr('You are outside the mapped area (Nasr City to New Cairo), so the 3D map around you is empty.');
+      _message = inside ? null : tr('You are outside the mapped area (Greater Cairo), so the 3D map around you is empty.');
     });
     await _showMe();
     final bearing = _map?.cameraPosition?.bearing ?? 0;
